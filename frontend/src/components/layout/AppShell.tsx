@@ -1,5 +1,5 @@
 import {
-  Activity, AlertTriangle, Bell, BookOpenCheck, Bot, BrainCircuit, CandlestickChart, ChevronsLeft, ChevronsRight, Cpu, Database, FileText,
+  Activity, AlertTriangle, Bell, BookOpenCheck, Bot, BrainCircuit, CandlestickChart, ChevronsLeft, ChevronsRight, Cpu, Database, Download, FileText,
   FlaskConical, Gauge, LayoutDashboard, LifeBuoy, LogOut, Menu as MenuIcon, Monitor, Moon, Newspaper, Radio, ScrollText, Search, Settings,
   Layers, ShieldCheck, Star, Sun, TestTubeDiagonal, TrendingUp, Users, Wallet, X,
 } from "lucide-react";
@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useEventStream } from "@/lib/events";
 import { DateRangeContext, useActiveJobs, useNotifications, useSystemStatus, type DateRange } from "@/lib/hooks";
 import { useTheme } from "@/lib/theme";
+import { useInstallPrompt } from "@/lib/install";
 import { ago, date } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { exchangesOf, symbolHref } from "@/lib/market";
@@ -251,6 +252,16 @@ function ThemeToggle() {
   );
 }
 
+function InstallButton() {
+  const { canInstall, install } = useInstallPrompt();
+  if (!canInstall) return null;
+  return (
+    <Tip content="Install FinSight as an app on this device (own window and icon, opens from the Start menu, Dock or home screen)">
+      <Button variant="outline" size="sm" onClick={install} className="hidden sm:inline-flex"><Download /> Install app</Button>
+    </Tip>
+  );
+}
+
 function StreamIndicator() {
   const { state } = useEventStream();
   const tone = state === "live" ? "bg-positive" : state === "offline" ? "bg-negative" : "bg-warning";
@@ -351,6 +362,7 @@ export function AppShell() {
             {showDemo && <DemoBadge className="hidden sm:inline-flex" />}
             <JobsPopover />
             <NotificationsPopover />
+            <InstallButton />
             <ThemeToggle />
             <Menu trigger={
               <button type="button" className="flex items-center gap-2 rounded-full p-0.5 hover:ring-2 hover:ring-border" aria-label="User menu">

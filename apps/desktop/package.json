@@ -1,0 +1,53 @@
+{
+  "name": "finsight-ai-desktop",
+  "productName": "FinSight AI",
+  "version": "1.0.0",
+  "description": "FinSight AI desktop app for Windows and macOS",
+  "author": "FinSight AI",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.7.5",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "ai.finsight.desktop",
+    "productName": "FinSight AI",
+    "copyright": "FinSight AI",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "offline.html", "app-config.json", "package.json"],
+    "publish": null,
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "artifactName": "FinSight-AI-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FinSight AI"
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "category": "public.app-category.finance",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "FinSight-AI.${ext}"
+    },
+    "dmg": { "title": "FinSight AI" },
+    "linux": {
+      "target": [{ "target": "AppImage", "arch": ["x64"] }],
+      "category": "Finance",
+      "artifactName": "FinSight-AI.${ext}"
+    }
+  }
+}

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.api.v1 import auth, credibility, datasets, market, news, portfolios, research, system, watchlist
@@ -159,8 +159,26 @@ def create_app(*, start_worker: bool | None = None, migrate: bool | None = None)
     )
     for r in (auth, market, watchlist, news, credibility, datasets, portfolios, research, system):
         app.include_router(r.router, prefix=s.api_prefix)
+    mount_android_asset_links(app)
     mount_frontend(app, s.frontend_dist, s.api_prefix)
     return app
+
+
+def mount_android_asset_links(app: FastAPI) -> None:
+    """Digital Asset Links for the Android app (a Trusted Web Activity), so it can run without an address bar."""
+
+    @app.get("/.well-known/assetlinks.json", include_in_schema=False)
+    async def asset_links() -> Response:
+        s = get_settings()
+        fingerprints = [f.strip().upper() for f in s.android_cert_sha256.split(",") if f.strip()]
+        if not fingerprints:
+            raise NotFound("Android app links are not configured")
+        return JSONResponse(
+            [{"relation": ["delegate_permission/common.handle_all_urls"],
+              "target": {"namespace": "android_app", "package_name": s.android_package,
+                         "sha256_cert_fingerprints": fingerprints}}],
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
 
 
 def mount_frontend(app: FastAPI, dist: Path, api_prefix: str) -> None:
@@ -182,8 +200,11 @@ def mount_frontend(app: FastAPI, dist: Path, api_prefix: str) -> None:
             candidate = (root / full_path).resolve()
             if candidate.is_relative_to(root) and candidate.is_file():
                 immutable = full_path.startswith("assets/")
-                cache = "public, max-age=31536000, immutable" if immutable else "public, max-age=3600"
-                return FileResponse(candidate, headers={"Cache-Control": cache})
+                # the service worker and manifest must be re-checked on every visit so app updates arrive at once
+                fresh = full_path in ("sw.js", "manifest.webmanifest")
+                cache = "public, max-age=31536000, immutable" if immutable else "no-cache" if fresh else "public, max-age=3600"
+                media = "application/manifest+json" if full_path.endswith(".webmanifest") else None
+                return FileResponse(candidate, media_type=media, headers={"Cache-Control": cache})
             if full_path.startswith("assets/"):
                 raise NotFound("File not found")
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

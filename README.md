@@ -16,6 +16,10 @@ the `HF_TOKEN` secret and `HF_SPACE` variable to this GitHub repository, and eve
 `https://<user>-<space>.hf.space`. Render and any Docker host also work. Step-by-step instructions and free-plan
 limits are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
+**Apps:** FinSight installs as an app on Windows, macOS and Android, either straight from the browser
+(*Install app*) or via the `.exe` / `.dmg` / `.apk` installers that the *Build apps* workflow publishes on the
+[releases page](https://github.com/kryptonite012/finsight-AI/releases/latest). See [docs/APPS.md](docs/APPS.md).
+
 ---
 
 ## 1. The research problem

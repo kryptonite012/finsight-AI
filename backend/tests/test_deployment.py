@@ -46,6 +46,33 @@ def test_spa_served_with_scoped_csp(tmp_path, monkeypatch):
         main_mod.mount_frontend(main_mod.FastAPI(), tmp_path / "missing", API)  # reset module CSP state
 
 
+def test_installable_app_files_and_android_asset_links(tmp_path, monkeypatch):
+    (tmp_path / "index.html").write_text(INDEX)
+    (tmp_path / "sw.js").write_text("self.addEventListener('fetch', () => {})")
+    (tmp_path / "manifest.webmanifest").write_text('{"name": "FinSight AI"}')
+    try:
+        monkeypatch.setattr(get_settings(), "frontend_dist", tmp_path)
+        app = main_mod.create_app(start_worker=False, migrate=False)
+        with TestClient(app) as c:
+            # the service worker and manifest are revalidated on every visit so app updates reach installed apps
+            sw = c.get("/sw.js")
+            assert sw.status_code == 200 and sw.headers["cache-control"] == "no-cache"
+            assert "javascript" in sw.headers["content-type"]
+            man = c.get("/manifest.webmanifest")
+            assert man.headers["content-type"].startswith("application/manifest+json")
+            assert man.headers["cache-control"] == "no-cache"
+            # Android asset links: 404 until a signing fingerprint is configured, then served as JSON
+            assert c.get("/.well-known/assetlinks.json").status_code == 404
+            monkeypatch.setattr(get_settings(), "android_cert_sha256", "aa:bb:cc, dd:ee")
+            links = c.get("/.well-known/assetlinks.json")
+            assert links.status_code == 200
+            target = links.json()[0]["target"]
+            assert target["package_name"] == "ai.finsight.app"
+            assert target["sha256_cert_fingerprints"] == ["AA:BB:CC", "DD:EE"]
+    finally:
+        main_mod.mount_frontend(main_mod.FastAPI(), tmp_path / "missing", API)
+
+
 def test_production_guards_and_postgres_url():
     secret = "x" * 40
     base = dict(app_env="production", jwt_secret=secret, cookie_secure=True)

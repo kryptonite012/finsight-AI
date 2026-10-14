@@ -1,9 +1,44 @@
-import { ArrowRight, BrainCircuit, CheckCircle2, Database, FlaskConical, Gauge, LifeBuoy, LineChart, Lock, Moon, Newspaper, ShieldCheck, Sun, TestTubeDiagonal } from "lucide-react";
+import { AppWindow, ArrowRight, BrainCircuit, CheckCircle2, Database, Download, Smartphone, FlaskConical, Gauge, LifeBuoy, LineChart, Lock, Moon, Newspaper, ShieldCheck, Sun, TestTubeDiagonal } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/feedback";
 import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
+import { isInstalledApp, useInstallPrompt } from "@/lib/install";
+
+/** Installers are published by .github/workflows/build-apps.yml as assets of the latest GitHub release. */
+const RELEASES = "https://github.com/kryptonite012/finsight-AI/releases/latest";
+const DOWNLOADS = [
+  { os: "Windows", file: "FinSight-AI-Setup.exe", note: "Windows 10 and 11, 64-bit", icon: <AppWindow key="w" /> },
+  { os: "macOS", file: "FinSight-AI.dmg", note: "Apple silicon and Intel Macs", icon: <AppWindow key="m" /> },
+  { os: "Android", file: "FinSight-AI.apk", note: "Android 7 and later", icon: <Smartphone key="a" /> },
+];
+
+function GetTheApp() {
+  const { canInstall, install } = useInstallPrompt();
+  if (isInstalledApp()) return null;
+  return (
+    <section id="apps" className="border-t bg-card/30">
+      <div className="mx-auto max-w-6xl px-4 py-16">
+        <h2 className="text-2xl font-semibold tracking-tight">Get the app</h2>
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">FinSight runs in its own window on Windows and Mac and as an app on Android. Your account, portfolios and alerts are the same everywhere.</p>
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          {DOWNLOADS.map((d) => (
+            <a key={d.os} href={`${RELEASES}/download/${d.file}`} className="rounded-lg border bg-card p-4 shadow-card transition-colors hover:border-primary">
+              <div className="mb-2 text-primary [&_svg]:size-5">{d.icon}</div>
+              <p className="flex items-center gap-1.5 text-sm font-medium">Download for {d.os} <Download className="size-3.5" /></p>
+              <p className="mt-1 text-xs text-muted-foreground">{d.note}</p>
+            </a>
+          ))}
+        </div>
+        <p className="mt-4 text-xs text-muted-foreground">
+          {canInstall ? <Button size="sm" variant="outline" className="mr-2" onClick={install}><Download /> Install from this browser</Button> : null}
+          Or install straight from the browser: Chrome/Edge menu → “Install FinSight AI”, or on iPhone Share → “Add to Home Screen”. All versions: <a className="text-primary underline" href={RELEASES}>release page</a>.
+        </p>
+      </div>
+    </section>
+  );
+}
 
 const LAYERS = [
   { icon: <Database />, title: "1 · Ingestion & provenance", body: "Market data, news and primary-source filings with first-seen timestamps, content hashes and provider health." },
@@ -121,6 +156,8 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      <GetTheApp />
 
       <footer className="border-t">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-xs text-muted-foreground">

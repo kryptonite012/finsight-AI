@@ -9,6 +9,7 @@ import { ThemeProvider, useTheme } from "@/lib/theme";
 import { EventStreamProvider } from "@/lib/events";
 import { TooltipProvider } from "@/components/ui/overlay";
 import { App } from "./App";
+import { registerServiceWorker } from "@/lib/install";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -25,6 +26,8 @@ function ThemedToaster() {
   const { resolved } = useTheme();
   return <Toaster theme={resolved} richColors closeButton position="bottom-right" />;
 }
+
+registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
