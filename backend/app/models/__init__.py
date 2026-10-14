@@ -1,7 +1,15 @@
 """Import every model so Alembic autogenerate and ``Base.metadata`` see the full schema."""
 
 from app.models.data import CleaningAuditRecord, CleaningJob, Dataset
-from app.models.market import CorporateAction, DataSource, DataSourceLog, MarketHoliday, MarketPrice, Symbol
+from app.models.market import (
+    CorporateAction,
+    DataSource,
+    DataSourceLog,
+    LiveQuote,
+    MarketHoliday,
+    MarketPrice,
+    Symbol,
+)
 from app.models.news import (
     AnalystFeedback,
     ArticleTicker,
@@ -49,7 +57,7 @@ __all__ = [
     "AlertEvent", "AlertRule", "AnalystFeedback", "AppEvent", "ArticleTicker", "AuditLog", "Backtest",
     "BacktestMetric", "BacktestSeries", "BacktestTrade", "ClaimEvidence", "CleaningAuditRecord", "CleaningJob",
     "CorporateAction", "CredibilityAssessment", "DataSource", "DataSourceLog", "Dataset", "DatasetRegistryEntry",
-    "EvidenceDocument", "Experiment", "ExtractedClaim", "Holding", "Job", "MarketHoliday", "MarketPrice",
+    "EvidenceDocument", "Experiment", "ExtractedClaim", "Holding", "Job", "LiveQuote", "MarketHoliday", "MarketPrice",
     "ModelVersion", "NewsArticle", "Notification", "PasswordResetToken", "Portfolio", "PortfolioDecision",
     "PortfolioValuation", "RefreshToken", "Report", "SavedArticle", "SentimentAssessment", "SentimentSnapshot",
     "SimulatedOrder", "SupportMessage", "SupportTicket", "Symbol", "Trade", "TrainingRun", "User",

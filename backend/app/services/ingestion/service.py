@@ -85,6 +85,9 @@ def provider_registry() -> dict[str, BaseProvider]:
             "user_upload", "User-uploaded datasets", "upload", "CSV uploads (OHLCV, news, labelled news, evidence).",
             False, "on demand", "User responsible for rights to uploaded data."), "Uploads are available"),
     }
+    from app.services.market_data.providers import market_providers
+
+    reg.update(market_providers())
     return reg
 
 
@@ -183,8 +186,8 @@ def upsert_symbol(db: Session, ticker: str, exchange: str, **kw: Any) -> Symbol:
 
 
 def upsert_prices(db: Session, symbol: Symbol, rows: list[dict[str, Any]], provider: str, is_demo: bool) -> int:
-    existing = {d for (d,) in db.execute(select(MarketPrice.trade_date).where(
-        MarketPrice.symbol_id == symbol.id, MarketPrice.provider == provider)).all()}
+    # One bar per date per symbol: dates already stored from another provider (e.g. an official bhavcopy) are kept
+    existing = {d for (d,) in db.execute(select(MarketPrice.trade_date).where(MarketPrice.symbol_id == symbol.id)).all()}
     now = utcnow()
     n = 0
     for r in rows:

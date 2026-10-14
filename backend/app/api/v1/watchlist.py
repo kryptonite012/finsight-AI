@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser, owned
-from app.api.v1.market import _quote, get_symbol, symbol_out
+from app.api.v1.market import _quote, get_symbol, refresh_live, symbol_out
 from app.core.errors import Conflict, NotFound
 from app.core.events import audit
 from app.models import (
@@ -14,6 +14,7 @@ from app.models import (
     MarketPrice,
     NewsArticle,
     SentimentAssessment,
+    Symbol,
     Watchlist,
     WatchlistItem,
 )
@@ -81,6 +82,7 @@ def remove_item(wid: int, item_id: int, db: DB, user: CurrentUser) -> None:
 @router.get("/{wid}/overview")
 def overview(wid: int, db: DB, user: CurrentUser) -> dict:
     w = owned(db.get(Watchlist, wid), user, "watchlist")
+    refresh_live(db, [s for it in w.items if (s := db.get(Symbol, it.symbol_id)) is not None])
     rows = []
     for it in w.items:
         s = get_symbol(db, user, it.symbol_id)

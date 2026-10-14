@@ -181,6 +181,63 @@ def h_alerts(ctx: JobContext) -> dict[str, Any]:
         return {"triggered": evaluate_all(db, ctx.payload.get("user_id"))}
 
 
+def h_universe_sync(ctx: JobContext) -> dict[str, Any]:
+    from app.services.ingestion.http import ProviderError
+    from app.services.market_data.sync import run_eod_import, run_universe_sync
+
+    with session_scope() as db:
+        res = run_universe_sync(db, lambda f, m: ctx.progress(0.6 * f, m))
+    n = int(ctx.payload.get("eod_sessions", 0))
+    if n:
+        try:
+            with session_scope() as db:
+                res["eod"] = run_eod_import(db, sessions=n, progress=lambda f, m: ctx.progress(0.6 + 0.4 * f, m))
+        except ProviderError as e:  # prices can be imported later; the universe itself synced fine
+            res["eod_error"] = str(e)[:500]
+    return {k: v for k, v in res.items() if k != "eod"} | ({"eod_inserted": res["eod"]["inserted"]} if "eod" in res else {})
+
+
+def h_eod_import(ctx: JobContext) -> dict[str, Any]:
+    from app.services.market_data.sync import run_eod_import
+
+    with session_scope() as db:
+        res = run_eod_import(db, sessions=int(ctx.payload.get("sessions", 1)), progress=lambda f, m: ctx.progress(0.8 * f, m))
+    with session_scope() as db:
+        res["index_bars"] = _refresh_index_history(db)
+    return {"inserted": res["inserted"], "errors": res["errors"][:10], "index_bars": res["index_bars"]}
+
+
+def _refresh_index_history(db: Any) -> int:
+    from app.services.ingestion.http import ProviderError
+    from app.services.market_data.quotes import backfill_daily_history
+    from app.services.market_data.sync import ensure_indices
+
+    n = 0
+    for s in ensure_indices(db):
+        try:
+            n += backfill_daily_history(db, s, "5y" if s.history_checked_at is None else "1mo")
+        except ProviderError as e:
+            log.info("index history %s unavailable: %s", s.ticker, e)
+    return n
+
+
+def h_company_news(ctx: JobContext) -> dict[str, Any]:
+    from app.services.market_data.news import refresh_symbol_news
+
+    with session_scope() as db:
+        s = db.get(Symbol, ctx.payload["symbol_id"])
+        if s is None:
+            return {"skipped": "symbol not found"}
+        return refresh_symbol_news(db, s)
+
+
+def h_market_news(ctx: JobContext) -> dict[str, Any]:
+    from app.services.market_data.news import refresh_market_news
+
+    with session_scope() as db:
+        return refresh_market_news(db, ctx.payload.get("tickers"))
+
+
 HANDLERS: dict[str, Handler] = {
     "load_demo": h_load_demo,
     "cleaning": h_cleaning,
@@ -190,6 +247,10 @@ HANDLERS: dict[str, Handler] = {
     "news_poll": h_news_poll,
     "reprocess_news": h_reprocess_news,
     "evaluate_alerts": h_alerts,
+    "universe_sync": h_universe_sync,
+    "eod_import": h_eod_import,
+    "company_news": h_company_news,
+    "market_news": h_market_news,
 }
 
 

@@ -8,6 +8,10 @@ polling:
   sec_edgar_minutes: 360
   reddit_minutes: 60
   newsapi_minutes: 120
+  google_news_minutes: 15       # market/index headlines (company news is fetched on demand, 20-minute cache)
+  exchange_master_minutes: 1440 # NSE/BSE listed-securities masters
+  exchange_eod_minutes: 1440    # NSE/BSE bhavcopies (official end-of-day prices)
+  live_quotes_minutes: 1        # intraday quotes for indices and symbols users hold or watch (market hours only)
 
 circuit_breaker:
   failure_threshold: 3          # consecutive failures before the circuit opens
@@ -19,8 +23,18 @@ rss_feeds:
     url: https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms
   - name: Moneycontrol Business
     url: https://www.moneycontrol.com/rss/business.xml
+  - name: Economic Times Stocks
+    url: https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms
+  - name: Moneycontrol Market Reports
+    url: https://www.moneycontrol.com/rss/marketreports.xml
   - name: Livemint Markets
     url: https://www.livemint.com/rss/markets
+  - name: Livemint Companies
+    url: https://www.livemint.com/rss/companies
+  - name: Business Standard Markets
+    url: https://www.business-standard.com/rss/markets-106.rss
+  - name: Hindu BusinessLine Markets
+    url: https://www.thehindubusinessline.com/markets/feeder/default.rss
 
 reddit:
   subreddits: [IndianStockMarket, IndiaInvestments]

@@ -48,8 +48,11 @@ class SimulatedOrder(IdMixin, TimestampMixin, Base):
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
     side: Mapped[str] = mapped_column(String(4))  # BUY | SELL
     quantity: Mapped[int] = mapped_column(Integer)
-    order_type: Mapped[str] = mapped_column(String(10), default="MARKET")
-    status: Mapped[str] = mapped_column(String(20))  # filled | rejected
+    order_type: Mapped[str] = mapped_column(String(10), default="MARKET")  # MARKET | LIMIT | SL (stop-loss market)
+    status: Mapped[str] = mapped_column(String(20))  # filled | rejected | open | cancelled
+    limit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trigger_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     reject_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     decision_at: Mapped[datetime] = mapped_column(UTCDateTime())
     price_date: Mapped[date | None] = mapped_column(Date, nullable=True)

@@ -87,6 +87,15 @@ class Settings(BaseSettings):
     sec_edgar_user_agent: str | None = None
     newsapi_key: str | None = None
     provider_timeout_seconds: float = 15.0
+
+    # --- live market (NSE/BSE universe, quotes, bhavcopies, company news) -----------------
+    # Fetch intraday quotes / daily history / company news on demand from public endpoints.
+    live_quotes_enabled: bool = True
+    # Worker loop that keeps the universe, official end-of-day prices, index quotes, watched/held symbols,
+    # resting LIMIT/SL orders and market news up to date (independent of SCHEDULER_ENABLED).
+    live_market_scheduler: bool = True
+    # Symbols refreshed per worker cycle while the market is open (indices + held/watched/open-order symbols).
+    live_refresh_max_symbols: int = 300
     provider_max_retries: int = 3
 
     # --- models -------------------------------------------------------------------------

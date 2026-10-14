@@ -164,8 +164,10 @@ def system_status(db: DB, _: CurrentUser) -> dict:
             "real_data_loaded": real_last is not None, "real_last_date": real_last.isoformat() if real_last else None,
             "demo_mode": get_settings().demo_mode, "sentiment_model": sentiment_status(), "rl": {"available": ok, "status": why},
             "external_requirements": {
-                "Real market prices": "yfinance (network) or Alpha Vantage (API key)",
-                "Live news": "RSS (network), NewsAPI/Reddit (API keys)",
+                "Listed companies (NSE + BSE)": "exchange master lists (network, or admin upload of the official files)",
+                "Official end-of-day prices": "NSE/BSE bhavcopies (network, or admin upload)",
+                "Intraday quotes & charts": "Yahoo Finance chart API (network; unofficial, may be delayed)",
+                "Company & market news": "Google News RSS + publisher RSS feeds (network), NewsAPI/Reddit (API keys)",
                 "FinBERT sentiment": "transformers + torch + model weights (network once, or pre-cached)",
                 "Regulatory evidence": "SEC EDGAR (User-Agent) or authorised NSE/BSE/SEBI dataset uploads",
                 "Works offline": "demo data, cleaning, credibility baseline, portfolios, backtests, RL training (CPU), reports, support desk"}}

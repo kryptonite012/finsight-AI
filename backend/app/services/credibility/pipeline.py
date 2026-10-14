@@ -86,24 +86,88 @@ def clear_model_cache() -> None:
 
 
 # ---------------------------------------------------------------------------- entity linking
-def link_entities(db: Session, article: NewsArticle, symbols: list[Symbol] | None = None) -> list[tuple[Symbol, float]]:
-    syms = symbols if symbols is not None else list(
-        db.scalars(select(Symbol).where(Symbol.is_active.is_(True), Symbol.is_demo.is_(article.is_demo)))
-    )
-    title = article.title or ""
-    body = article.body or ""
-    out: list[tuple[Symbol, float]] = []
+_TOKEN = re.compile(r"[A-Za-z0-9&]+")
+# Upper-case words common in Indian market news that are not company references even when a ticker matches them
+_TICKER_STOPWORDS = frozenset(["THE", "AND", "FOR", "ARE", "NEW", "ALL", "ONE", "TWO", "OUT", "TOP", "HIGH", "LOW", "BUY", "SELL", "HOLD", "IDEA", "BEST", "GOLD", "HOME", "LIFE", "CASH", "BANK", "CEO", "CFO", "IPO", "GDP", "USA", "RBI", "SEBI", "NSE", "BSE", "FII", "FPI", "DII", "EPS", "PAT", "YOY", "QOQ", "CAGR", "ETF", "MSCI", "LTD", "INDIA", "POWER", "STAR", "TECH", "JUST", "EASY", "FAIR", "HERO", "GOOD", "RAIN", "SAFE", "TIME", "TRUE", "WELL", "PLUS", "NIFTY", "SENSEX", "GST", "USD", "INR", "AGM", "NPA", "CPI", "WPI", "IIP", "PMI", "EBITDA", "NAV", "AUM", "SIP", "MF", "IMF", "WTO", "FDI", "ESG", "OPEC", "LIC"])
+_link_index_cache: dict[int, tuple[dict[str, list[Symbol]], dict[str, list[Symbol]], int]] = {}
+
+
+def _norm_tokens(text: str) -> list[str]:
+    return _TOKEN.findall(text or "")
+
+
+def _link_index(syms: list[Symbol]) -> tuple[dict[str, list[Symbol]], dict[str, list[Symbol]], int]:
+    """(case-insensitive name grams, case-sensitive ticker grams, max gram length), cached per symbol set."""
+    key = hash(tuple((s.id, s.ticker, s.name, tuple(s.aliases or ()), s.is_demo) for s in syms))
+    hit = _link_index_cache.get(key)
+    if hit is not None:
+        return hit
+    ci: dict[str, list[Symbol]] = {}
+    cs: dict[str, list[Symbol]] = {}
+    maxn = 1
     for s in syms:
         if s.asset_type != "equity":
             continue
-        names = {s.ticker.split(":")[-1], s.name, *(s.aliases or [])}
-        pat = re.compile(r"\b(" + "|".join(re.escape(n) for n in names if n and len(n) >= 3) + r")\b", re.I)
-        t_hits = len(pat.findall(title))
-        b_hits = len(pat.findall(body))
-        if not (t_hits or b_hits):
-            continue
-        rel = min(1.0, 0.6 * min(t_hits, 1) + 0.15 * min(b_hits, 4))
-        out.append((s, round(max(rel, 0.3), 3)))
+        ticker = s.ticker.split(":")[-1]
+        names = {s.name, *(s.aliases or [])}
+        if s.is_demo:
+            names.add(ticker)  # demo tickers are fictional words: match case-insensitively like names
+        for n in names:
+            toks = _norm_tokens(n)
+            if not toks or len(n) < (3 if s.is_demo else 4):
+                continue
+            g = " ".join(toks).lower()
+            if s not in ci.setdefault(g, []):
+                ci[g].append(s)
+            maxn = max(maxn, len(toks))
+        if not s.is_demo:
+            toks = _norm_tokens(ticker)
+            g = " ".join(toks)
+            if len(ticker) >= 3 and not ticker.isdigit() and ticker not in _TICKER_STOPWORDS and g:
+                if s not in cs.setdefault(g, []):
+                    cs[g].append(s)
+                maxn = max(maxn, len(toks))
+    if len(_link_index_cache) > 16:
+        _link_index_cache.clear()
+    _link_index_cache[key] = (ci, cs, maxn)
+    return ci, cs, maxn
+
+
+def _count_hits(text: str, ci: dict[str, list[Symbol]], cs: dict[str, list[Symbol]], maxn: int) -> dict[int, int]:
+    toks = _norm_tokens(text)
+    hits: dict[int, int] = {}
+    i = 0
+    while i < len(toks):
+        step = 1
+        for n in range(min(maxn, len(toks) - i), 0, -1):
+            gram = " ".join(toks[i:i + n])
+            found = ci.get(gram.lower(), []) + [s for s in cs.get(gram, []) if s not in ci.get(gram.lower(), [])]
+            if found:
+                for s in found:
+                    hits[s.id] = hits.get(s.id, 0) + 1
+                step = n
+                break
+        i += step
+    return hits
+
+
+def link_entities(db: Session, article: NewsArticle, symbols: list[Symbol] | None = None) -> list[tuple[Symbol, float]]:
+    """Link an article to companies mentioned by name/alias (case-insensitive) or by exact upper-case ticker.
+
+    Uses one token n-gram index for the whole universe (thousands of symbols) instead of a regex per symbol.
+    Real tickers must appear in upper case and are skipped when they are common words or abbreviations.
+    """
+    syms = symbols if symbols is not None else list(
+        db.scalars(select(Symbol).where(Symbol.is_active.is_(True), Symbol.is_demo.is_(article.is_demo)))
+    )
+    ci, cs, maxn = _link_index(syms)
+    t_hits = _count_hits(article.title or "", ci, cs, maxn)
+    b_hits = _count_hits(article.body or "", ci, cs, maxn)
+    by_id = {s.id: s for s in syms}
+    out: list[tuple[Symbol, float]] = []
+    for sid in sorted(set(t_hits) | set(b_hits)):
+        rel = min(1.0, 0.6 * min(t_hits.get(sid, 0), 1) + 0.15 * min(b_hits.get(sid, 0), 4))
+        out.append((by_id[sid], round(max(rel, 0.3), 3)))
     return out
 
 
@@ -269,11 +333,17 @@ def process_article(db: Session, article: NewsArticle, symbols: list[Symbol] | N
                     as_of: datetime | None = None) -> None:
     try:
         assign_cluster(db, article)
-        for old in list(article.tickers):
-            db.delete(old)
+        # Explicit links from a symbol-specific search ("query") are kept; alias links are recomputed.
+        kept: set[int] = set()
+        for old in db.scalars(select(ArticleTicker).where(ArticleTicker.article_id == article.id)):
+            if old.method == "query":
+                kept.add(old.symbol_id)
+            else:
+                db.delete(old)
         db.flush()
         for sym, rel in link_entities(db, article, symbols):
-            db.add(ArticleTicker(article_id=article.id, symbol_id=sym.id, relevance=rel, method="alias"))
+            if sym.id not in kept:
+                db.add(ArticleTicker(article_id=article.id, symbol_id=sym.id, relevance=rel, method="alias"))
         db.flush()
         run_sentiment(db, article)
         # Point-in-time assessment using only evidence observable when the article was first seen ...
