@@ -201,7 +201,8 @@ def upsert_prices(db: Session, symbol: Symbol, rows: list[dict[str, Any]], provi
 def insert_article(db: Session, *, title: str, body: str, url: str | None, publisher: str, source_key: str,
                    published_at: datetime | None, first_seen_at: datetime | None = None, retrieval_method: str,
                    is_demo: bool = False, demo_label: str | None = None, uploaded_by: int | None = None) -> NewsArticle | None:
-    h = content_hash(title, body)
+    # private user submissions are deduplicated per submitter, so identical text from two users never collides
+    h = content_hash(title, body if uploaded_by is None else f"{body}\x00private:{uploaded_by}")
     if db.scalar(select(NewsArticle.id).where(NewsArticle.content_hash == h)) is not None:
         return None
     now = utcnow()

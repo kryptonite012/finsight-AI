@@ -339,10 +339,13 @@ def analyze_text(db: Session, user: User, body: AnalyzeIn) -> dict:
     a = insert_article(db, title=body.title, body=body.body, url=str(body.url) if body.url else None, publisher=body.publisher,
                        source_key="user_submitted", published_at=body.published_at, retrieval_method="user_submitted",
                        is_demo=body.demo_universe, uploaded_by=user.id)
-    if a is None:
-        existing = db.scalar(select(NewsArticle).where(NewsArticle.title == body.title[:500], _visible(user)).limit(1))
+    if a is None:  # this user already submitted identical text: return their existing private analysis
+        from app.services.credibility.text import content_hash
+
+        h = content_hash(body.title, f"{body.body}\x00private:{user.id}")
+        existing = db.scalar(select(NewsArticle).where(NewsArticle.content_hash == h, NewsArticle.uploaded_by == user.id))
         if existing is None:
-            raise Conflict("Identical content already exists in the shared feed")
+            raise Conflict("Identical content already exists")
         return {"article_id": existing.id, "duplicate": True}
     syms = list(db.scalars(select(Symbol).where(Symbol.is_demo.is_(body.demo_universe))))
     process_article(db, a, syms)

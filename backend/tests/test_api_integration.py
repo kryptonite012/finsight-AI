@@ -119,6 +119,13 @@ def test_user_submitted_analysis_is_private(client, user, other_user, demo_loade
     assert d["credibility"]["status"] in ("suspect", "unverified")
     assert d["credibility"]["evidence_status"] in ("insufficient_evidence", "conflicting", "contradicted")
     assert client.get(f"{API}/news/{r.json()['article_id']}", headers=other_user["headers"]).status_code == 404
+    # identical text from another user must not collide with the first user's private copy
+    payload = {"title": "Jalvayu Renewables to win massive Rs 9,000 crore order, sources say",
+               "body": "Insider tip from unnamed people familiar. Act now!! guaranteed multibagger", "publisher": "Unknown blog"}
+    r2 = client.post(f"{API}/credibility/analyze", headers=other_user["headers"], json=payload)
+    assert r2.status_code == 200 and r2.json()["article_id"] != r.json()["article_id"]
+    again = client.post(f"{API}/credibility/analyze", headers=user["headers"], json=payload)
+    assert again.status_code == 200 and again.json()["duplicate"] is True and again.json()["article_id"] == r.json()["article_id"]
 
 
 # ------------------------------------------------------------------ portfolios

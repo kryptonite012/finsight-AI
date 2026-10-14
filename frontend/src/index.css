@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* light ("brightness") theme */
+    --background: 214 33% 97%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --elevated: 210 40% 98%;
+    --muted: 214 32% 94%;
+    --muted-foreground: 215 16% 42%;
+    --border: 214 28% 87%;
+    --input: 214 28% 85%;
+    --ring: 173 80% 32%;
+    --primary: 173 80% 32%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 221 83% 53%;
+    --accent-foreground: 0 0% 100%;
+    --positive: 152 69% 31%;
+    --negative: 0 72% 46%;
+    --warning: 32 95% 40%;
+    --info: 221 83% 53%;
+    --demo: 271 70% 50%;
+    --shadow: 222 47% 30%;
+    --grid: 214 28% 90%;
+    color-scheme: light;
+  }
+  .dark {
+    /* refined financial-terminal dark theme */
+    --background: 222 47% 5%;
+    --foreground: 210 40% 96%;
+    --card: 222 41% 8%;
+    --card-foreground: 210 40% 96%;
+    --elevated: 222 36% 11%;
+    --muted: 222 30% 13%;
+    --muted-foreground: 217 17% 63%;
+    --border: 220 27% 17%;
+    --input: 220 27% 20%;
+    --ring: 172 66% 45%;
+    --primary: 172 66% 45%;
+    --primary-foreground: 222 47% 6%;
+    --accent: 217 91% 62%;
+    --accent-foreground: 222 47% 6%;
+    --positive: 152 62% 48%;
+    --negative: 0 78% 63%;
+    --warning: 38 92% 56%;
+    --info: 217 91% 64%;
+    --demo: 271 85% 72%;
+    --shadow: 0 0% 0%;
+    --grid: 220 27% 14%;
+    color-scheme: dark;
+  }
+  * { @apply border-border; }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  .num { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  :focus-visible { @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background; }
+  ::selection { background: hsl(var(--primary) / 0.3); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 999px; border: 2px solid hsl(var(--background)); }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+
+@layer components {
+  .bg-grid {
+    background-image: linear-gradient(hsl(var(--grid)) 1px, transparent 1px), linear-gradient(90deg, hsl(var(--grid)) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .skeleton { @apply relative overflow-hidden rounded-md bg-muted; }
+  .skeleton::after {
+    content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, hsl(var(--foreground) / 0.06), transparent);
+    animation: shimmer 1.4s infinite;
+  }
+  @keyframes shimmer { 100% { transform: translateX(100%); } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
