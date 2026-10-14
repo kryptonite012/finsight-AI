@@ -6,8 +6,7 @@ import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
 import { isInstalledApp, useInstallPrompt } from "@/lib/install";
 
-/** Installers are published by .github/workflows/build-apps.yml as assets of the latest GitHub release. */
-const RELEASES = "https://github.com/kryptonite012/finsight-AI/releases/latest";
+/** Installers are published by .github/workflows/build-apps.yml; /downloads/<file> redirects to their host. */
 const DOWNLOADS = [
   { os: "Windows", file: "FinSight-AI-Setup.exe", note: "Windows 10 and 11, 64-bit", icon: <AppWindow key="w" /> },
   { os: "macOS", file: "FinSight-AI.dmg", note: "Apple silicon and Intel Macs", icon: <AppWindow key="m" /> },
@@ -24,7 +23,7 @@ function GetTheApp() {
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">FinSight runs in its own window on Windows and Mac and as an app on Android. Your account, portfolios and alerts are the same everywhere.</p>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           {DOWNLOADS.map((d) => (
-            <a key={d.os} href={`${RELEASES}/download/${d.file}`} className="rounded-lg border bg-card p-4 shadow-card transition-colors hover:border-primary">
+            <a key={d.os} href={`/downloads/${d.file}`} className="rounded-lg border bg-card p-4 shadow-card transition-colors hover:border-primary">
               <div className="mb-2 text-primary [&_svg]:size-5">{d.icon}</div>
               <p className="flex items-center gap-1.5 text-sm font-medium">Download for {d.os} <Download className="size-3.5" /></p>
               <p className="mt-1 text-xs text-muted-foreground">{d.note}</p>
@@ -33,7 +32,7 @@ function GetTheApp() {
         </div>
         <p className="mt-4 text-xs text-muted-foreground">
           {canInstall ? <Button size="sm" variant="outline" className="mr-2" onClick={install}><Download /> Install from this browser</Button> : null}
-          Or install straight from the browser: Chrome/Edge menu → “Install FinSight AI”, or on iPhone Share → “Add to Home Screen”. All versions: <a className="text-primary underline" href={RELEASES}>release page</a>.
+          Or install straight from the browser: Chrome/Edge menu → “Install FinSight AI”, or on iPhone Share → “Add to Home Screen”.
         </p>
       </div>
     </section>

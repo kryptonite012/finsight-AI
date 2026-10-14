@@ -116,6 +116,8 @@ class Settings(BaseSettings):
     # When set, /.well-known/assetlinks.json lets the app open the site full-screen (no browser address bar).
     android_package: str = "ai.finsight.app"
     android_cert_sha256: str = ""
+    # Where /downloads/<installer> redirects (the website's "Get the app" buttons). Must end with "/".
+    app_downloads_url: str = "https://github.com/kryptonite012/finsight-AI/releases/latest/download/"
 
     @field_validator("database_url")
     @classmethod

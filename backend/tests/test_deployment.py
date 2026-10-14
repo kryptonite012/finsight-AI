@@ -61,6 +61,13 @@ def test_installable_app_files_and_android_asset_links(tmp_path, monkeypatch):
             man = c.get("/manifest.webmanifest")
             assert man.headers["content-type"].startswith("application/manifest+json")
             assert man.headers["cache-control"] == "no-cache"
+            # app installers redirect to the configured download host; anything else is a 404
+            r = c.get("/downloads/FinSight-AI.apk", follow_redirects=False)
+            assert r.status_code == 302 and r.headers["location"].endswith("/download/FinSight-AI.apk")
+            monkeypatch.setattr(get_settings(), "app_downloads_url", "https://files.example/dl")
+            r = c.get("/downloads/FinSight-AI-Setup.exe", follow_redirects=False)
+            assert r.headers["location"] == "https://files.example/dl/FinSight-AI-Setup.exe"
+            assert c.get("/downloads/other.exe", follow_redirects=False).status_code == 404
             # Android asset links: 404 until a signing fingerprint is configured, then served as JSON
             assert c.get("/.well-known/assetlinks.json").status_code == 404
             monkeypatch.setattr(get_settings(), "android_cert_sha256", "aa:bb:cc, dd:ee")

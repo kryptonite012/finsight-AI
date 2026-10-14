@@ -1,12 +1,18 @@
-# Publishes main to a Hugging Face Space (free hosting, no credit card). Setup: docs/DEPLOYMENT.md, Option A.
-# Needs the repository secret HF_TOKEN (a Hugging Face write token) and the repository variable HF_SPACE
-# (for example "your-hf-username/finsight-ai"). Without them the job is skipped, so forks and CI stay green.
+# Publishes main to the Hugging Face Space (free hosting) and waits until the site answers.
+# Needs the repository secret HF_TOKEN (a Hugging Face write token). The Space defaults to
+# sarthak012/finsight-ai; override with the repository variable HF_SPACE. The first run creates the Space.
+# Optional: ADMIN_EMAILS secret or the admin_email input, so only that address becomes admin on the site.
 name: Deploy to Hugging Face Space
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      admin_email:
+        description: "Email that becomes the site admin when it registers (optional)"
+        type: string
+        required: false
 
 concurrency:
   group: deploy-huggingface
@@ -15,15 +21,16 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_SPACE: ${{ vars.HF_SPACE }}
+      HF_SPACE: ${{ vars.HF_SPACE || 'sarthak012/finsight-ai' }}
     steps:
       - name: Check configuration
         id: cfg
         run: |
-          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then
-            echo "HF_TOKEN secret or HF_SPACE variable not set; skipping deployment."
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN secret not set; skipping deployment."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -41,18 +48,17 @@ jobs:
           cp deploy/huggingface/Dockerfile /tmp/space/Dockerfile
           host=$(printf '%s' "$HF_SPACE" | tr '[:upper:]' '[:lower:]' | tr '/_.' '---')
           sed "s|OWNER-SPACE|$host|g" deploy/huggingface/README.md > /tmp/space/README.md
-          rm -rf /tmp/space/.github /tmp/space/render.yaml
+          rm -rf /tmp/space/.github /tmp/space/render.yaml /tmp/space/apps
 
-      - name: Push to Hugging Face
+      - uses: actions/setup-python@v5
         if: steps.cfg.outputs.enabled == 'true'
-        working-directory: /tmp/space
+        with:
+          python-version: "3.12"
+
+      - name: Deploy and wait until live
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          ADMIN_EMAILS: ${{ inputs.admin_email || secrets.ADMIN_EMAILS }}
         run: |
-          set -eu
-          git init -q -b main
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Deploy ${GITHUB_SHA}"
-          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
-          host=$(printf '%s' "$HF_SPACE" | tr '[:upper:]' '[:lower:]' | tr '/_.' '---')
-          echo "Deployed. The Space rebuilds now (about 10 minutes): https://${host}.hf.space" >> "$GITHUB_STEP_SUMMARY"
+          pip install --quiet "huggingface_hub==1.33.0"
+          python deploy/huggingface/deploy.py /tmp/space

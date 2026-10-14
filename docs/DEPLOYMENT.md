@@ -8,23 +8,20 @@ is a Hugging Face Space (Option A), which redeploys automatically on every merge
 ## Option A — Hugging Face Spaces (free, no credit card, auto-deploys from GitHub)
 
 The free CPU tier has 2 vCPU and 16 GB RAM, which is enough to include PPO/DQN training. The Space image is
-`deploy/huggingface/Dockerfile`; the workflow `.github/workflows/deploy-huggingface.yml` publishes `main` to it.
+`deploy/huggingface/Dockerfile`. The workflow `.github/workflows/deploy-huggingface.yml` runs
+`deploy/huggingface/deploy.py`, which creates the Space on its first run (Docker, public, with a random
+`JWT_SECRET`), uploads `main`, waits until the build finishes and checks that the site answers.
 
 1. Create a free account at <https://huggingface.co/join>.
-2. Create the Space: <https://huggingface.co/new-space>. Name it, e.g., `finsight-ai`, choose **Docker** →
-   **Blank**, hardware **CPU basic (free)**, visibility **Public**, and click **Create Space**.
-3. In the Space, open **Settings → Variables and secrets** and add:
-   * secret `JWT_SECRET`: a random string of 32+ characters (for example, the output of `openssl rand -hex 32`);
-   * secret `ADMIN_EMAILS`: your email address, so only you become admin when you register;
-   * optional secret `DATABASE_URL`: a PostgreSQL URL. See "Keeping data" below.
-4. Create a Hugging Face access token with **Write** permission: <https://huggingface.co/settings/tokens>.
-5. In GitHub, open the repository → **Settings → Secrets and variables → Actions**:
-   * **Secrets** tab → **New repository secret**: name `HF_TOKEN`, value = the token from step 4;
-   * **Variables** tab → **New repository variable**: name `HF_SPACE`, value = `your-hf-username/finsight-ai`.
-6. Open **Actions → Deploy to Hugging Face Space → Run workflow**. Later merges to `main` deploy automatically.
-7. The Space builds for about 10–15 minutes. Then open **`https://your-hf-username-finsight-ai.hf.space`**. Share
-   this direct address, not the `huggingface.co/spaces/...` page: sign-in cookies are not sent inside the embedded
-   frame on that page, and the app refuses to be framed.
+2. Create a token with **Write** permission at <https://huggingface.co/settings/tokens>.
+3. In GitHub → repository **Settings → Secrets and variables → Actions → New repository secret**: name
+   `HF_TOKEN`, value = the token.
+4. **Actions → Deploy to Hugging Face Space → Run workflow**. Enter your email as *admin_email*, so only you become
+   admin when you register. Later merges to `main` deploy automatically.
+5. When the run turns green (about 15 minutes), open **`https://<user>-finsight-ai.hf.space`**, for example
+   `https://sarthak012-finsight-ai.hf.space`. The Space name defaults to `sarthak012/finsight-ai`; set the repository
+   variable `HF_SPACE` to use another one. Share this direct address, not the `huggingface.co/spaces/...` page:
+   sign-in cookies are not sent inside the embedded frame on that page, and the app refuses to be framed.
 
 **Keeping data.** A free Space's disk is reset whenever the Space restarts (after a rebuild, or after 48 hours
 without visitors). The demo data is recreated automatically, but registered accounts and their portfolios are lost.

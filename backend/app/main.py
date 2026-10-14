@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.api.v1 import auth, credibility, datasets, market, news, portfolios, research, system, watchlist
@@ -160,8 +160,23 @@ def create_app(*, start_worker: bool | None = None, migrate: bool | None = None)
     for r in (auth, market, watchlist, news, credibility, datasets, portfolios, research, system):
         app.include_router(r.router, prefix=s.api_prefix)
     mount_android_asset_links(app)
+    mount_app_downloads(app)
     mount_frontend(app, s.frontend_dist, s.api_prefix)
     return app
+
+
+APP_INSTALLERS = ("FinSight-AI-Setup.exe", "FinSight-AI.dmg", "FinSight-AI.apk")
+
+
+def mount_app_downloads(app: FastAPI) -> None:
+    """Stable download links for the app installers, redirecting to wherever releases are hosted."""
+
+    @app.get("/downloads/{name}", include_in_schema=False)
+    async def app_download(name: str) -> Response:
+        if name not in APP_INSTALLERS:
+            raise NotFound("Unknown download")
+        base = get_settings().app_downloads_url
+        return RedirectResponse(base.rstrip("/") + "/" + name, status_code=302, headers={"Cache-Control": "no-cache"})
 
 
 def mount_android_asset_links(app: FastAPI) -> None:
