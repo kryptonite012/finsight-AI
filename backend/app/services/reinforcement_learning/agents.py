@@ -58,6 +58,10 @@ def train_agent(
     from stable_baselines3.common.monitor import Monitor
 
     hp = dict(hyperparams or {})
+    if any(isinstance(hp.get(k), dict) for k in ("ppo", "dqn")):  # per-algorithm overrides, e.g. {"ppo": {...}, "dqn": {...}}
+        hp = {**{k: v for k, v in hp.items() if k not in ("ppo", "dqn")}, **dict(hp.get(algo) or {})}
+    # Research paper Section 3.7: actor and critic are two-layer MLPs of 256 units (overridable via hyperparams)
+    net_arch = [int(x) for x in hp.pop("net_arch", [256, 256])]
     menv = Monitor(env)
     curves: dict[str, list] = {"episode_reward": [], "episode_timestep": [], "loss": []}
 
@@ -87,18 +91,18 @@ def train_agent(
 
     t0 = time.time()
     if algo == "ppo":
-        params = {"learning_rate": 3e-4, "n_steps": 256, "batch_size": 64, "gamma": 0.99, "ent_coef": 0.01, "n_epochs": 5}
+        params = {"learning_rate": 3e-4, "n_steps": 256, "batch_size": 64, "gamma": 0.99, "ent_coef": 0.01, "n_epochs": 5, "clip_range": 0.2}
         params.update({k: v for k, v in hp.items() if k in params})
-        model = PPO("MlpPolicy", menv, seed=seed, verbose=0, device="cpu", policy_kwargs={"net_arch": [64, 64]}, **params)
+        model = PPO("MlpPolicy", menv, seed=seed, verbose=0, device="cpu", policy_kwargs={"net_arch": list(net_arch)}, **params)
     elif algo == "dqn":
         params = {"learning_rate": 5e-4, "buffer_size": 20000, "batch_size": 64, "gamma": 0.99, "learning_starts": 200,
                   "exploration_fraction": 0.3, "exploration_final_eps": 0.05, "target_update_interval": 250, "train_freq": 1}
         params.update({k: v for k, v in hp.items() if k in params})
-        model = DQN("MlpPolicy", menv, seed=seed, verbose=0, device="cpu", policy_kwargs={"net_arch": [64, 64]}, **params)
+        model = DQN("MlpPolicy", menv, seed=seed, verbose=0, device="cpu", policy_kwargs={"net_arch": list(net_arch)}, **params)
     else:
         raise ValueError(f"unsupported algorithm {algo}")
     model.learn(total_timesteps=int(timesteps), callback=_CB(), progress_bar=False)
-    meta = {"algo": algo, "seed": seed, "timesteps": int(timesteps), "hyperparams": params,
+    meta = {"algo": algo, "seed": seed, "timesteps": int(timesteps), "hyperparams": params | {"net_arch": net_arch},
             "train_seconds": round(time.time() - t0, 2), "curves": curves, "episodes": len(curves["episode_reward"])}
     return model, meta
 

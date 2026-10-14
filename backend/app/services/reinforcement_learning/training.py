@@ -51,10 +51,11 @@ def run_rl_training(db: Session, run: TrainingRun, progress: Any, should_cancel:
     scaled = scaler.transform(data.features)
     ccfg = ConstraintConfig(**{k: v for k, v in cfg["constraints"].items() if k in ConstraintConfig.__dataclass_fields__})
     common = dict(panel=data.panel, feats_scaled=scaled, feats_raw=data.features, sentiment=data.sentiment[mode] if mode != "none" else np.zeros_like(data.sentiment["weighted"]),
-                  confidence=data.confidence["weighted" if mode == "none" else mode], news_count=data.news_count,
+                  confidence=np.full_like(data.confidence["weighted"], np.nan) if mode == "none" else data.confidence[mode], news_count=data.news_count,
                   rebalance_every=int(cfg["rebalance_every"]), initial_capital=float(cfg["initial_capital"]), cost_schedule=cfg["costs"]["schedule"],
                   slippage_bps=float(cfg["costs"]["slippage_bps"]), gamma_dd=float(cfg["gamma_dd"]), c_no_news=float(cfg["gate"].get("c_no_news", 0.75)),
-                  constraints=ccfg)
+                  constraints=ccfg, dqn_actions=str(cfg.get("dqn_actions", "paper")),
+                  spread_bps=float(cfg["costs"].get("spread_bps", 0.0)), impact_eta=float(cfg["costs"].get("impact_eta", 0.0)))
     env = PortfolioEnv(EnvSpec(start=60, end=t_end, random_start=True, **common), discrete=algo == "dqn", seed=run.seed)
     run.hardware = hardware_info()
     run.started_at = utcnow()

@@ -115,3 +115,81 @@ def deflated_sharpe_ratio(returns: np.ndarray, trial_sharpes: list[float], n_tri
         "n_obs": T,
         "interpretation": "Probability that the true Sharpe exceeds the best Sharpe expected from the given number of unskilled trials.",
     }
+
+
+def ledoit_wolf_sharpe_test(r_a: np.ndarray, r_b: np.ndarray, *, rf_annual: float = 0.0) -> dict[str, Any]:
+    """Ledoit & Wolf (2008) HAC test of H0: SR_a = SR_b for two strategies on the same dates (paper H1).
+
+    Delta method on (mu_a, mu_b, E[r_a^2], E[r_b^2]) with a Newey-West (Bartlett) covariance and the
+    automatic lag floor(4 (T/100)^(2/9)); robust to heavy tails and autocorrelation. Sharpe values are daily.
+    """
+    a, b = np.asarray(r_a, dtype=float), np.asarray(r_b, dtype=float)
+    rf = (1 + rf_annual) ** (1 / TRADING_DAYS) - 1
+    a, b = a - rf, b - rf
+    T = len(a)
+    if len(b) != T or T < 30:
+        return {"available": False, "reason": "need at least 30 aligned daily observations"}
+    mu_a, mu_b, g_a, g_b = a.mean(), b.mean(), (a**2).mean(), (b**2).mean()
+    va, vb = g_a - mu_a**2, g_b - mu_b**2
+    if va <= 0 or vb <= 0:
+        return {"available": False, "reason": "zero variance"}
+    diff = mu_a / math.sqrt(va) - mu_b / math.sqrt(vb)
+    grad = np.array([g_a / va**1.5, -g_b / vb**1.5, -mu_a / (2 * va**1.5), mu_b / (2 * vb**1.5)])
+    y = np.column_stack([a - mu_a, b - mu_b, a**2 - g_a, b**2 - g_b])
+    lags = int(math.floor(4 * (T / 100) ** (2 / 9)))
+    psi = y.T @ y / T
+    for lag in range(1, lags + 1):
+        w = 1 - lag / (lags + 1)
+        g = y[lag:].T @ y[:-lag] / T
+        psi += w * (g + g.T)
+    se = math.sqrt(max(float(grad @ psi @ grad) / T, 1e-18))
+    z = diff / se
+    return {"available": True, "method": "Ledoit-Wolf (2008) HAC delta method, Bartlett kernel", "lags": lags,
+            "sharpe_diff_daily": float(diff), "sharpe_diff_annualised": float(diff * math.sqrt(TRADING_DAYS)),
+            "se_daily": float(se), "z": float(z), "p_value_two_sided": float(2 * (1 - stats.norm.cdf(abs(z))))}
+
+
+def event_study(dates: list, gated: np.ndarray, ungated: np.ndarray, events: list[dict[str, Any]],
+                pre: int = 5, post: int = 20) -> dict[str, Any]:
+    """Paper 3.9.7 (RQ5): for each documented misinformation episode, compare cumulative net return and drawdown of
+    the gated (A6) and ungated (A5) strategies from ``pre`` sessions before the first false item to ``post`` sessions
+    after the correction. Returns per-event rows and paired summaries."""
+    from datetime import date as _date
+
+    idx = {d.isoformat() if isinstance(d, _date) else str(d): i for i, d in enumerate(dates)}
+    keys = sorted(idx)
+    va, vb = np.asarray(gated, dtype=float), np.asarray(ungated, dtype=float)
+
+    def pos(day: str) -> int | None:
+        if day in idx:
+            return idx[day]
+        nxt = next((k for k in keys if k >= day), None)
+        return idx[nxt] if nxt else None
+
+    rows = []
+    for ev in events:
+        s, c = pos(ev["first_false"]), pos(ev["correction"])
+        if s is None or c is None:
+            continue
+        lo, hi = max(0, s - pre), min(len(dates) - 1, c + post)
+        if hi - lo < 5:
+            continue
+
+        def stats_for(v: np.ndarray, lo: int = lo, hi: int = hi) -> tuple[float, float]:
+            seg = v[lo: hi + 1]
+            return float(seg[-1] / seg[0] - 1), float(np.min(seg / np.maximum.accumulate(seg)) - 1)
+
+        (ra, da), (rb, db) = stats_for(va), stats_for(vb)
+        rows.append({**ev, "window": [str(dates[lo]), str(dates[hi])], "gated_return": ra, "ungated_return": rb,
+                     "gated_max_drawdown": da, "ungated_max_drawdown": db, "return_diff": ra - rb, "drawdown_diff": da - db})
+    out: dict[str, Any] = {"n_events": len(rows), "window": {"pre_sessions": pre, "post_sessions_after_correction": post}, "events": rows}
+    if rows:
+        dd = np.array([r["drawdown_diff"] for r in rows])
+        rd = np.array([r["return_diff"] for r in rows])
+        out["mean_drawdown_reduction"] = float(dd.mean())  # > 0: the gate made drawdowns shallower
+        out["mean_return_diff"] = float(rd.mean())
+        out["share_events_gate_reduced_drawdown"] = float((dd > 0).mean())
+        if len(rows) >= 6:
+            w = stats.wilcoxon(dd, alternative="greater", zero_method="zsplit")
+            out["wilcoxon_drawdown_p_one_sided"] = float(w.pvalue)
+    return out

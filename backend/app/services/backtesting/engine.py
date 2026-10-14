@@ -24,6 +24,8 @@ from app.services.backtesting.statistics import (
     ann_return_from_returns,
     bootstrap_ci,
     deflated_sharpe_ratio,
+    event_study,
+    ledoit_wolf_sharpe_test,
     paired_sharpe_test,
 )
 from app.services.backtesting.strategies import (
@@ -50,17 +52,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "embargo_days": 5,
     "max_folds": 4,
     "seeds": [7],
+    "seed_selection": "median",  # paper 3.7: report the median seed (by validation Sharpe), never the best
+    "dqn_actions": "paper",  # paper 3.7 five portfolio moves ("templates" = earlier action set)
     "timesteps": 15000,
     "gamma_dd": 0.5,
     "risk_free_rate": 0.065,
-    "gate": {"enabled": True, "c_low": 0.35, "c_high": 0.75, "g_min": 0.25, "c_no_news": 0.75},
+    "gate": {"enabled": True, "c_low": 0.4, "c_high": 0.8, "g_min": 0.3, "c_no_news": 0.75},  # paper Table 6
     "constraints": {"max_position_weight": 0.35, "max_exposure": 1.0, "cash_reserve": 0.0, "max_turnover": None},
-    "costs": {"schedule": "in_equity_delivery", "slippage_bps": 5.0},
-    "aggregation": {"half_life_days": 3.0, "window_days": 10.0},
+    "costs": {"schedule": "in_equity_delivery", "slippage_bps": 5.0, "spread_bps": 0.0, "impact_eta": 0.0},
+    "no_trade_band": 0.0,  # paper Algorithm 3: skip a rebalance when ||w - w_prev||_1 < delta
+    "aggregation": {"half_life_days": 3.0, "window_days": 10.0, "theta": 0.5},
     "analyses": {"bootstrap": True, "placebo": True, "cost_sensitivity": True, "threshold_sensitivity": True},
     "rule_params": {"top_k": 3, "sentiment_weight": 1.0},
     "record_decisions": True,
 }
+
+
+def _friction(cfg: dict[str, Any]) -> dict[str, float]:
+    c = cfg.get("costs", {})
+    return {"spread_bps": float(c.get("spread_bps", 0.0)), "impact_eta": float(c.get("impact_eta", 0.0))}
 
 
 def merge_config(user: dict[str, Any]) -> dict[str, Any]:
@@ -147,11 +157,11 @@ def simulate(
     gcfg = gate_override or GateConfig(bool(gcfg_d["enabled"]), float(gcfg_d["c_low"]), float(gcfg_d["c_high"]), float(gcfg_d["g_min"]))
     ccfg = ConstraintConfig(**{k: v for k, v in cfg["constraints"].items() if k in ConstraintConfig.__dataclass_fields__})
     sim = ExecutionSimulator(panel, float(cfg["initial_capital"]), cfg["costs"]["schedule"], float(cfg["costs"]["slippage_bps"]),
-                             cost_multiplier=cost_multiplier, record_trades=record)
+                             cost_multiplier=cost_multiplier, record_trades=record, **_friction(cfg))
     ctx = _Ctx(data, sim, sentiments)
     conf = confidences.get(strategy.sentiment_mode if strategy.sentiment_mode in confidences else "weighted")
     c_no_news = float(gcfg_d.get("c_no_news", gcfg.c_high))
-    every = int(cfg["rebalance_every"])
+    every = int(strategy.rebalance_every or cfg["rebalance_every"])
     dates, vals, exp_, cashw, turn, costs, gates, wts = [], [], [], [], [], [], [], []
     decisions: list[dict[str, Any]] = []
     k = 0
@@ -194,6 +204,12 @@ def simulate(
                     prev[CASH] = float(max(0.0, 1 - w_now.sum()))
                     executed, applied = apply_constraints({kk: vv for kk, vv in gated.items() if kk != CASH}, prev, ccfg)
                     target = np.array([executed.get(tk, 0.0) for tk in tickers])
+                    band = float(cfg.get("no_trade_band", 0.0))
+                    if band > 0 and float(np.abs(target - w_now).sum()) < band:
+                        # Algorithm 3: skip trades too small to pay their own cost
+                        applied = [*applied, {"constraint": "no_trade_band", "from": round(float(np.abs(target - w_now).sum()), 5), "to": band,
+                                               "detail": "||w - w_prev||_1 below the no-trade band: rebalance skipped (Algorithm 3)"}]
+                        target = w_now.copy()
                     res = sim.rebalance(t, target)
                     ctx.last_turnover = res.turnover
                     pending_cost, pending_to = res.total_costs, res.turnover
@@ -224,6 +240,15 @@ def simulate(
                      list(sim.trade_log), decisions, n_reb, sim.n_trades)
 
 
+def select_seed(candidates: list[tuple[float, int, Any, Any]], rule: str) -> tuple[float, int, Any, Any]:
+    """Pick the policy reported for a fold. ``median`` (paper default) takes the seed whose validation Sharpe is the
+    (lower) median, so results are never the luckiest seed; ``best`` keeps the highest validation Sharpe."""
+    ranked = sorted(candidates, key=lambda c: c[0])
+    if rule == "best":
+        return ranked[-1]
+    return ranked[(len(ranked) - 1) // 2]
+
+
 def _shuffle_sentiment(S: np.ndarray, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
     out = S.copy()
@@ -247,20 +272,26 @@ def run_walk_forward(
                          f"(warmup {WARMUP} + train + val + test + embargoes). Reduce window sizes or extend the range.")
     warnings: list[str] = list(data.warnings)
     seed0 = int(cfg["seeds"][0]) if cfg["seeds"] else 7
-    sentiments = {"weighted": data.sentiment["weighted"], "unfiltered": data.sentiment["unfiltered"],
+    sentiments = {**{m: data.sentiment[m] for m in data.sentiment},
                   "shuffled": _shuffle_sentiment(data.sentiment["weighted"], seed0 + 999), "none": np.zeros_like(data.sentiment["weighted"])}
-    confidences = {"weighted": data.confidence["weighted"], "unfiltered": data.confidence["unfiltered"],
+    confidences = {**{m: data.confidence[m] for m in data.confidence},
                    "shuffled": _shuffle_sentiment(np.nan_to_num(data.confidence["weighted"], nan=-1), seed0 + 999),
-                   "none": data.confidence["weighted"]}
+                   "none": np.full_like(data.confidence["weighted"], np.nan)}  # A0: prices only, no credibility input
     confidences["shuffled"] = np.where(confidences["shuffled"] < 0, np.nan, confidences["shuffled"])
 
     requested = list(dict.fromkeys(cfg["strategies"]))
+    unavailable: dict[str, str] = {}
     unknown = [s for s in requested if s not in STRATEGY_CATALOG]
     if unknown:
         raise ValueError(f"Unknown strategies: {unknown}")
+    for s_key in list(requested):
+        mode = STRATEGY_CATALOG[s_key].get("sentiment")
+        if mode == "generic" and "generic" not in data.sentiment:
+            unavailable[s_key] = ("needs a credibility model trained on LIAR or FakeNewsNet (registry key 'liar' or 'fakenewsnet'); "
+                                  "train one in Model Training to run ablation A2")
+            requested.remove(s_key)
     rl_needed = [s for s in requested if STRATEGY_CATALOG[s]["family"] == "rl"]
     ok_rl, why_rl = rl_available()
-    unavailable: dict[str, str] = {}
     if rl_needed and not ok_rl:
         for s in rl_needed:
             unavailable[s] = why_rl
@@ -292,6 +323,7 @@ def run_walk_forward(
               "embargo_days": cfg["embargo_days"], "scaler": "fitted on train rows only", "selected": {}}
         for algo, mode in policy_keys:
             best = None
+            candidates: list[tuple[float, int, Any, Any]] = []
             for seed in cfg["seeds"]:
                 if should_cancel and should_cancel():
                     raise InterruptedError("cancelled")
@@ -305,11 +337,13 @@ def run_walk_forward(
                 if test_sharpe is not None:
                     trial_sharpes.append(test_sharpe)
                 score = -1e9 if val_sharpe is None else val_sharpe
-                if best is None or score > best[0]:
-                    best = (score, int(seed), model, spec_test)
-            assert best is not None
-            fi["selected"][f"{algo}/{mode}"] = {"seed": best[1], "val_sharpe": None if best[0] == -1e9 else best[0],
-                                                 "rule": "highest validation Sharpe among seeds"}
+                candidates.append((score, int(seed), model, spec_test))
+            best = select_seed(candidates, str(cfg.get("seed_selection", "median")))
+            fi["selected"][f"{algo}/{mode}"] = {
+                "seed": best[1], "val_sharpe": None if best[0] == -1e9 else best[0],
+                "rule": "median validation Sharpe among seeds (paper 3.7: never the best seed)"
+                if cfg.get("seed_selection", "median") == "median" else "highest validation Sharpe among seeds",
+                "seeds": [{"seed": c[1], "val_sharpe": None if c[0] == -1e9 else c[0]} for c in candidates]}
             for s in rl_strats:
                 smode = "weighted" if s.sentiment_mode == "shuffled" else s.sentiment_mode
                 if s.algo == algo and smode == mode:
@@ -360,13 +394,27 @@ def run_walk_forward(
     pairs = []
     if base_key:
         pairs += [(k, base_key) for k in runs if k != base_key and not k.endswith(PLACEBO_SUFFIX)]
-    for a, b in [("ppo_credibility", "ppo_unfiltered"), ("ppo_credibility", "ppo_no_gate"),
+    # ablation-grid comparisons (paper Table 8) and the placebo / baseline checks
+    for a, b in [("ppo_credibility", "ppo_unfiltered"), ("ppo_credibility", "ppo_no_gate"), ("ppo_no_gate", "ppo_hard"),
+                 ("ppo_hard", "ppo_text"), ("ppo_text", "ppo_generic"), ("ppo_generic", "ppo_unfiltered"),
+                 ("ppo_unfiltered", "ppo_prices"), ("dqn_credibility", "ppo_credibility"),
+                 ("rule_based", "rule_based_no_gate"), ("ppo_credibility", "min_variance"),
                  ("rule_based", "rule_based" + PLACEBO_SUFFIX), ("ppo_credibility", "ppo_credibility" + PLACEBO_SUFFIX),
                  ("rule_based", "price_only")]:
-        if a in runs and b in runs:
+        if a in runs and b in runs and (a, b) not in pairs:
             pairs.append((a, b))
     for a, b in pairs:
-        stats["paired"][f"{a} vs {b}"] = paired_sharpe_test(runs[a].daily_return[1:], runs[b].daily_return[1:], rf_annual=rf, seed=seed0)
+        ra, rb = runs[a].daily_return[1:], runs[b].daily_return[1:]
+        stats["paired"][f"{a} vs {b}"] = paired_sharpe_test(ra, rb, rf_annual=rf, seed=seed0) | {
+            "ledoit_wolf": ledoit_wolf_sharpe_test(ra, rb, rf_annual=rf)}
+    # event study (paper 3.9.7, RQ5): gated vs ungated around documented misinformation episodes
+    stats["event_study"] = {}
+    for gated_key, ungated_key in (("ppo_credibility", "ppo_no_gate"), ("rule_based", "rule_based_no_gate")):
+        if gated_key in runs and ungated_key in runs:
+            stats["event_study"][f"{gated_key} vs {ungated_key}"] = event_study(
+                runs[gated_key].dates, runs[gated_key].values, runs[ungated_key].values, data.events)
+    if data.generic_model:
+        stats["generic_filter_model"] = data.generic_model
 
     sens: dict[str, Any] = {}
     if analyses.get("cost_sensitivity"):
@@ -419,7 +467,7 @@ def _eval_policy(model: Any, algo: str, spec: Any, data: ResearchData, rng_rows:
     )
 
     sim = ExecutionSimulator(data.panel, float(cfg["initial_capital"]), cfg["costs"]["schedule"], float(cfg["costs"]["slippage_bps"]),
-                             record_trades=False)
+                             record_trades=False, **_friction(cfg))
     vals = []
     peak = sim.initial_capital
     last_to = 0.0
@@ -458,7 +506,8 @@ def _train_and_score(algo: str, mode: str, data: ResearchData, scaled: np.ndarra
     common = dict(panel=data.panel, feats_scaled=scaled, feats_raw=data.features, sentiment=sentiments[mode], confidence=confidences[mode],
                   news_count=data.news_count, rebalance_every=int(cfg["rebalance_every"]), initial_capital=float(cfg["initial_capital"]),
                   cost_schedule=cfg["costs"]["schedule"], slippage_bps=float(cfg["costs"]["slippage_bps"]), gamma_dd=float(cfg["gamma_dd"]),
-                  c_no_news=float(cfg["gate"].get("c_no_news", 0.75)), constraints=ccfg)
+                  c_no_news=float(cfg["gate"].get("c_no_news", 0.75)), constraints=ccfg,
+                  dqn_actions=str(cfg.get("dqn_actions", "paper")), **_friction(cfg))
     train_spec = EnvSpec(start=fold.train[0], end=fold.train[1], random_start=True, **common)
     env = PortfolioEnv(train_spec, discrete=(algo == "dqn"), seed=seed)
     model, meta = train_agent(algo, env, timesteps=int(cfg["timesteps"]), seed=seed, hyperparams=cfg.get("hyperparams"),

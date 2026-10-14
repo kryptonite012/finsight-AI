@@ -57,6 +57,29 @@ def test_bad_tick_repaired_genuine_move_kept():
     assert float(bt.original_value) == pytest.approx(df["Close"].iloc[20])
 
 
+def test_jump_near_announcement_is_explained_not_repaired():
+    """Paper Algorithm 1: a flagged return is not repaired if an announcement exists within one trading day."""
+    df = _ohlcv()
+    df.loc[20, "Close"] *= 5
+    day = df.loc[20, "Date"]
+    res = clean_ohlcv(df, CleaningConfig(announcement_dates={"ABC.NS": [day]}))
+    issues = {(a.issue, a.action) for a in res.audit}
+    assert ("explained_jump", "flagged") in issues and ("bad_tick", "corrected") not in issues
+    assert res.cleaned["close"].iloc[20] == pytest.approx(df["Close"].iloc[20])
+
+
+def test_generic_cleaning_mode_for_ablation_a7():
+    df = _ohlcv()
+    df.loc[20, "Close"] *= 5
+    df.loc[30, "Close"] = np.nan
+    res = clean_ohlcv(df, CleaningConfig.from_dict({"mode": "generic"}))
+    issues = {(a.issue, a.action) for a in res.audit}
+    assert ("zscore_clip", "corrected") in issues and ("bad_tick", "corrected") not in issues
+    assert ("missing_value", "corrected") in issues and not np.isnan(res.cleaned["close"].iloc[30])
+    with pytest.raises(ValueError):
+        CleaningConfig.from_dict({"mode": "magic"})
+
+
 def test_missing_sessions_flagged_not_filled():
     df = _ohlcv().drop(index=[10, 11]).reset_index(drop=True)
     res = clean_ohlcv(df, CleaningConfig())
@@ -199,9 +222,22 @@ def test_aggregation_recency_and_unverified_weight():
     p = AggregationParams(half_life_days=1.0)
     res = aggregate([_sig(1, 1, 1.0), _sig(2, 48, -1.0)], NOW, p)
     assert res.signal > 0.4
-    unv = aggregate([_sig(1, 5, 1.0, status="unverified", conf=0.9), _sig(2, 5, -1.0, conf=0.9)], NOW, p)
-    assert unv.signal < 0  # unverified down-weighted (0.4) vs verified (0.9)
+    unv = aggregate([_sig(1, 5, 1.0, status="unverified", conf=0.9), _sig(2, 5, -1.0, conf=0.9)], NOW, p, mode="status")
+    assert unv.signal < 0  # legacy status rule: unverified down-weighted (0.4) vs verified (0.9)
     assert aggregate([], NOW, p).credibility_confidence is None
+
+
+def test_aggregation_equation1_hard_threshold_and_cbar_includes_rejected():
+    """Paper Eq. 1: items with c_k < theta never move S, survivors are weighted by c_k; cbar includes every item."""
+    p = AggregationParams(theta=0.5)
+    items = [_sig(1, 5, 1.0, conf=0.9), _sig(2, 5, -1.0, conf=0.6), _sig(3, 5, 1.0, conf=0.2)]
+    res = aggregate(items, NOW, p)
+    assert res.signal == pytest.approx((0.9 - 0.6) / (0.9 + 0.6))
+    assert res.credibility_confidence == pytest.approx((0.9 + 0.6 + 0.2) / 3)  # rejected item lowers cbar
+    hard = aggregate(items, NOW, p, mode="hard")
+    assert hard.signal == pytest.approx(0.0)  # survivors at weight 1: +1 and -1 cancel
+    loud_fake = aggregate([_sig(1, 5, 1.0, conf=0.49)], NOW, p)
+    assert loud_fake.signal == 0.0 and loud_fake.contributions[0]["rejected"]
 
 
 def test_assessment_not_available_before_cutoff_is_ignored():

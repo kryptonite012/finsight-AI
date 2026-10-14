@@ -11,12 +11,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.timeutil import decision_cutoff
@@ -31,6 +32,7 @@ from app.models import (
 from app.services.portfolio.simulator import PricePanel
 from app.services.sentiment.aggregation import AggregationParams, ArticleSignal, aggregate
 
+IST = ZoneInfo("Asia/Kolkata")
 FEATURE_NAMES = ["ret_1d", "ret_5d", "ret_20d", "vol_20d", "mom_60d", "ma50_gap", "volume_z20", "dd_60d"]
 SENT_FEATURES = ["sentiment", "credibility_conf", "news_intensity"]
 
@@ -47,6 +49,8 @@ class ResearchData:
     benchmark_name: str
     article_index: dict[int, list[tuple[datetime, int]]] = field(default_factory=dict)  # symbol_id -> (first_seen, article_id)
     warnings: list[str] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)  # documented misinformation episodes (event study)
+    generic_model: str | None = None  # model used for the A2 generic-filter ablation, if any
 
 
 def load_panel(db: Session, symbols: list[Symbol], start: date, end: date) -> PricePanel:
@@ -115,8 +119,13 @@ class FeatureScaler:
                 "std": [float(v) for v in (self.std if self.std is not None else [])]}
 
 
+# Sentiment variants computed for every backtest (ablation grid A1, A3, A4, A5/A6)
+SENTIMENT_MODES = ("weighted", "unfiltered", "hard", "text")
+
+
 def build_sentiment(
-    db: Session, symbols: list[Symbol], dates: list[date], params: AggregationParams
+    db: Session, symbols: list[Symbol], dates: list[date], params: AggregationParams,
+    generic: dict[int, float] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], np.ndarray, dict[int, list[tuple[datetime, int]]]]:
     ids = [s.id for s in symbols]
     links = db.execute(
@@ -127,17 +136,18 @@ def build_sentiment(
     ).all()
     art_ids = list({lk.article_id for lk in links})
     sent: dict[int, float] = {}
-    creds: dict[int, list[tuple[datetime, str, float]]] = defaultdict(list)
+    creds: dict[int, list[tuple[datetime, str, float, float | None]]] = defaultdict(list)
     for chunk in range(0, len(art_ids), 500):
         part = art_ids[chunk: chunk + 500]
         for aid, pol in db.execute(select(SentimentAssessment.article_id, SentimentAssessment.polarity)
                                    .where(SentimentAssessment.article_id.in_(part)).order_by(SentimentAssessment.id)):
             sent[aid] = pol
-        for aid, as_of, status, conf in db.execute(
+        for aid, as_of, status, conf, text_p in db.execute(
             select(CredibilityAssessment.article_id, CredibilityAssessment.as_of, CredibilityAssessment.status,
-                   CredibilityAssessment.aggregate_confidence).where(CredibilityAssessment.article_id.in_(part))
+                   CredibilityAssessment.aggregate_confidence, CredibilityAssessment.predicted_credibility)
+            .where(CredibilityAssessment.article_id.in_(part))
         ):
-            creds[aid].append((as_of, status, conf))
+            creds[aid].append((as_of, status, conf, text_p))
     for v in creds.values():
         v.sort(key=lambda x: x[0])
     per_sym: dict[int, list[Any]] = defaultdict(list)
@@ -147,8 +157,9 @@ def build_sentiment(
             per_sym[lk.symbol_id].append(lk)
             index[lk.symbol_id].append((lk.first_seen_at, lk.article_id))
     T, N = len(dates), len(ids)
-    S = {m: np.zeros((T, N)) for m in ("weighted", "unfiltered")}
-    C = {m: np.full((T, N), np.nan) for m in ("weighted", "unfiltered")}
+    modes = SENTIMENT_MODES + (("generic",) if generic is not None else ())
+    S = {m: np.zeros((T, N)) for m in modes}
+    C = {m: np.full((T, N), np.nan) for m in modes}
     cnt = np.zeros((T, N))
     window = params.window_days
     for j, sid in enumerate(ids):
@@ -167,13 +178,14 @@ def build_sentiment(
                 avail = [c for c in creds.get(a.article_id, []) if c[0] <= cut]
                 if not avail:
                     continue
-                as_of, status, conf = avail[-1]
+                as_of, status, conf, text_p = avail[-1]
                 sigs.append(ArticleSignal(a.article_id, a.first_seen_at, sent[a.article_id], a.relevance, a.cluster_key,
-                                          a.cluster_size, status, conf, as_of, a.title))
+                                          a.cluster_size, status, conf, as_of, a.title, text_p,
+                                          (generic or {}).get(a.article_id)))
             if not sigs:
                 continue
             cnt[t, j] = len(sigs)
-            for m in ("weighted", "unfiltered"):
+            for m in modes:
                 res = aggregate(sigs, cut, params, mode=m)
                 S[m][t, j] = res.signal
                 C[m][t, j] = np.nan if res.credibility_confidence is None else res.credibility_confidence
@@ -215,7 +227,8 @@ def load_research_data(db: Session, symbols: list[Symbol], benchmark: Symbol | N
         if m > 0.2:
             warnings.append(f"{tk}: {m:.0%} of sessions have no close; positions in it cannot be traded on those days")
     feats = compute_features(panel)
-    S, C, cnt, idx = build_sentiment(db, symbols, panel.dates, params)
+    generic, generic_name = generic_probabilities(db, symbols)
+    S, C, cnt, idx = build_sentiment(db, symbols, panel.dates, params, generic)
     bench = None
     bname = "equal-weight buy-and-hold of universe (no benchmark index available)"
     if benchmark is not None:
@@ -229,4 +242,70 @@ def load_research_data(db: Session, symbols: list[Symbol], benchmark: Symbol | N
         bench = np.nanmean(c / c[0], axis=1)
     if panel.is_demo:
         warnings.append("SYNTHETIC DEMO DATA: results demonstrate pipeline mechanics only, not real-world performance.")
-    return ResearchData(panel, symbols, feats, S, C, cnt, bench, bname, idx, warnings)
+    return ResearchData(panel, symbols, feats, S, C, cnt, bench, bname, idx, warnings,
+                        misinformation_events(db, symbols, panel.dates), generic_name)
+
+
+GENERIC_REGISTRY_KEYS = ("liar", "fakenewsnet")
+
+
+def generic_probabilities(db: Session, symbols: list[Symbol]) -> tuple[dict[int, float] | None, str | None]:
+    """Score linked articles with the newest credibility model trained on a generic fake-news corpus (LIAR or
+    FakeNewsNet), for ablation A2. Returns (None, None) when no such model is registered."""
+    from pathlib import Path
+
+    from app.models import ModelVersion
+    from app.services.credibility.classifier import TrainedCredibilityModel, engineered_features
+    from app.services.credibility.pipeline import reputation_for
+
+    mvs = db.scalars(select(ModelVersion).where(ModelVersion.family == "credibility").order_by(ModelVersion.id.desc())).all()
+    mv = next((m for m in mvs if str((m.metrics or {}).get("registry_key") or (m.config or {}).get("registry_key") or "").lower()
+               in GENERIC_REGISTRY_KEYS and m.artifact_path), None)
+    if mv is None:
+        return None, None
+    try:
+        model = TrainedCredibilityModel.load(Path(mv.artifact_path))  # type: ignore[arg-type]
+    except Exception:
+        return None, None
+    ids = [s.id for s in symbols]
+    arts = db.execute(select(NewsArticle.id, NewsArticle.title, NewsArticle.body, NewsArticle.url, NewsArticle.publisher,
+                             NewsArticle.cluster_size).join(ArticleTicker, ArticleTicker.article_id == NewsArticle.id)
+                      .where(ArticleTicker.symbol_id.in_(ids)).distinct()).all()
+    out = {}
+    for aid, title, body, url, pub, cs in arts:
+        f = engineered_features(title, body, has_url=bool(url), source_reputation=reputation_for(pub or ""), cluster_size=cs)
+        out[aid] = model.predict(f, f"{title}. {body}").probability
+    return out, f"{mv.name}:{mv.version}"
+
+
+def misinformation_events(db: Session, symbols: list[Symbol], dates: list[date]) -> list[dict[str, Any]]:
+    """Documented misinformation episodes for the event study (paper 3.9.7): an article whose claim was later
+    contradicted by a primary-source document. start = first false item; correction = contradicting filing."""
+    from app.models import ClaimEvidence, EvidenceDocument, ExtractedClaim
+
+    if not dates:
+        return []
+    ids = {s.id: s.ticker for s in symbols}
+    rows = db.execute(
+        select(NewsArticle.id, NewsArticle.first_seen_at, NewsArticle.cluster_key, ArticleTicker.symbol_id,
+               func.min(EvidenceDocument.first_seen_at))
+        .join(ArticleTicker, ArticleTicker.article_id == NewsArticle.id)
+        .join(ExtractedClaim, ExtractedClaim.article_id == NewsArticle.id)
+        .join(ClaimEvidence, ClaimEvidence.claim_id == ExtractedClaim.id)
+        .join(EvidenceDocument, EvidenceDocument.id == ClaimEvidence.evidence_id)
+        .where(ArticleTicker.symbol_id.in_(list(ids)), ClaimEvidence.stance == "contradicts")
+        .group_by(NewsArticle.id, NewsArticle.first_seen_at, NewsArticle.cluster_key, ArticleTicker.symbol_id)
+    ).all()
+    seen: set[tuple[int, str]] = set()
+    events = []
+    for aid, first_seen, cluster, sid, corrected in sorted(rows, key=lambda r: r[1]):
+        if (sid, cluster) in seen:  # syndicated copies are one episode
+            continue
+        seen.add((sid, cluster))
+        ist = first_seen.astimezone(IST)
+        # paper 3.4: an item seen after the 15:30 IST cut-off belongs to the next session
+        start = ist.date() if first_seen <= decision_cutoff(ist.date()) else ist.date() + timedelta(days=1)
+        corr = (corrected or first_seen).astimezone(IST).date()
+        events.append({"article_id": aid, "symbol_id": sid, "ticker": ids[sid], "first_false": start.isoformat(),
+                       "correction": max(corr, start).isoformat()})
+    return events

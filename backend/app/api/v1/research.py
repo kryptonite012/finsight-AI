@@ -43,6 +43,15 @@ from app.workers.queue import enqueue
 
 router = APIRouter(tags=["research"])
 
+# Research paper Section 3.9.3 baselines 1-3 (4-6 are A0/A1/A2 below) and the ablation grid of Table 8
+PAPER_BASELINES = ["buy_and_hold", "equal_weight", "min_variance"]
+ABLATION_GRID = ["ppo_prices", "ppo_unfiltered", "ppo_generic", "ppo_text", "ppo_hard", "ppo_no_gate", "ppo_credibility", "dqn_credibility"]
+ABLATION_NOTES = {
+    "A7": "A6 with generic cleaning: run the same configuration on a dataset cleaned with the 'generic' rule preset "
+          "(mean imputation + z-score clipping) in the Data Quality Center, then compare the two backtests.",
+    "A2": "Needs a credibility model trained on LIAR or FakeNewsNet (registry key 'liar' / 'fakenewsnet'); otherwise reported as unavailable.",
+}
+
 PRESETS = {
     "quick_demo": {"label": "Quick demo (baselines only, ~10 s)", "config": {"strategies": ["buy_and_hold", "equal_weight", "price_only", "rule_based"],
                                                                               "max_folds": 3}},
@@ -52,6 +61,22 @@ PRESETS = {
     "rl_research": {"label": "RL research (3 seeds, 30k steps; long-running)", "config": {
         "strategies": ["buy_and_hold", "equal_weight", "price_only", "rule_based", "ppo_unfiltered", "ppo_credibility", "ppo_no_gate", "dqn_credibility"],
         "timesteps": 30000, "seeds": [7, 11, 23], "max_folds": 4}},
+    "paper_baselines": {"label": "Paper baselines + gate event study (no RL, ~20 s)", "config": {
+        "strategies": ["buy_and_hold", "equal_weight", "min_variance", "price_only", "rule_based", "rule_based_no_gate"], "max_folds": 3}},
+    "ablation_grid_quick": {"label": "Ablation grid A0-A8, 1 seed (paper Table 8; ~10-15 min on CPU)", "config": {
+        "strategies": [*PAPER_BASELINES, *ABLATION_GRID], "timesteps": 6000, "seeds": [7], "max_folds": 2}},
+    "ablation_grid": {"label": "Ablation grid A0-A8, 5 seeds, median seed reported (long-running)", "config": {
+        "strategies": [*PAPER_BASELINES, *ABLATION_GRID], "timesteps": 20000, "seeds": [7, 11, 23, 31, 47], "max_folds": 4}},
+    "paper_protocol": {"label": "Full paper protocol: 4y/1y/1y folds x6, 5 seeds, Table 6 hyper-parameters (needs ~10 years of real data)",
+                       "config": {
+        "strategies": [*PAPER_BASELINES, *ABLATION_GRID], "train_days": 1008, "val_days": 252, "test_days": 252, "embargo_days": 5,
+        "max_folds": 6, "seeds": [7, 11, 23, 31, 47], "timesteps": 100000, "no_trade_band": 0.02, "gamma_dd": 0.5,
+        "gate": {"c_low": 0.4, "c_high": 0.8, "g_min": 0.3}, "aggregation": {"theta": 0.5},
+        "costs": {"spread_bps": 10.0, "impact_eta": 0.1},
+        "hyperparams": {"net_arch": [256, 256],  # paper Table 6
+                        "ppo": {"learning_rate": 3e-4, "n_steps": 2048, "batch_size": 64, "clip_range": 0.2, "gamma": 0.99},
+                        "dqn": {"learning_rate": 1e-4, "buffer_size": 100000, "batch_size": 64, "gamma": 0.99,
+                                "target_update_interval": 1000}}}},
 }
 
 
@@ -67,6 +92,9 @@ def algorithms(_: CurrentUser) -> dict:
             "dqn": "Discrete templates (documented below) -> weights, then constraints",
         },
         "dqn_actions": [{"index": i, "name": n, "description": d} for i, (n, d) in enumerate(DQN_ACTIONS)],
+        "ablation_grid": {STRATEGY_CATALOG[k]["ablation"]: {"strategy": k, "label": STRATEGY_CATALOG[k]["label"]} for k in ABLATION_GRID}
+        | {"A7": {"strategy": "ppo_credibility", "label": "A7 · A6 with generic cleaning", "note": ABLATION_NOTES["A7"]}},
+        "ablation_notes": ABLATION_NOTES,
         "state": "per asset: 8 scaled price/volume features + sentiment + credibility confidence + news intensity; plus weights, drawdown, last turnover",
         "reward": "rho_t = log(V_{t+h}/V_t) - gamma_dd * max(0, DD_{t+h} - DD_t); net of modelled costs; clipped to [-1, 1]",
         "gate": "g = clip((c_bar - c_low)/(c_high - c_low), g_min, 1); applied outside the policy at execution time",
@@ -225,6 +253,14 @@ def create_backtest(body: BacktestIn, db: DB, user: CurrentUser) -> JobRef:
                       ("rebalance_every", 1, 60), ("max_folds", 1, 12), ("timesteps", 500, get_settings().max_training_timesteps)):
         if not lo <= int(cfg[k]) <= hi:
             raise AppError(f"{k} must be between {lo} and {hi}", status_code=422, code="validation_error")
+    for name, val, lo, hi in (("no_trade_band", cfg.get("no_trade_band", 0.0), 0.0, 0.5),
+                              ("costs.spread_bps", cfg["costs"].get("spread_bps", 0.0), 0.0, 200.0),
+                              ("costs.impact_eta", cfg["costs"].get("impact_eta", 0.0), 0.0, 2.0),
+                              ("aggregation.theta", cfg["aggregation"].get("theta", 0.5), 0.0, 1.0)):
+        if not lo <= float(val) <= hi:
+            raise AppError(f"{name} must be between {lo} and {hi}", status_code=422, code="validation_error")
+    if cfg.get("seed_selection", "median") not in ("median", "best") or cfg.get("dqn_actions", "paper") not in ("paper", "templates"):
+        raise AppError("seed_selection must be median|best and dqn_actions paper|templates", status_code=422, code="validation_error")
     if not cfg["seeds"] or len(cfg["seeds"]) > 5:
         raise AppError("Provide 1 to 5 seeds", status_code=422, code="validation_error")
     g = cfg["gate"]
@@ -508,6 +544,16 @@ def patch_registry(key: str, body: RegistryPatch, db: DB, user: User = Depends(r
     audit(db, "registry.update", user_id=user.id, resource_type="dataset_registry", resource_id=key)
     db.commit()
     return {"key": e.key, "status": e.status}
+
+
+@router.get("/research/paper-analysis")
+def paper_analysis(_: CurrentUser, paths: int = Query(300, ge=20, le=1000)) -> dict:
+    """Section 4 of the research paper reproduced live: cost table, cost drag, Proposition 1, gating simulation."""
+    from dataclasses import asdict
+
+    from app.services.research.paper_analysis import run_all
+
+    return asdict(run_all(paths=paths)) | {"label": "Stylised simulation (paper Section 4.2), not a market result"}
 
 
 @router.get("/research/targets")

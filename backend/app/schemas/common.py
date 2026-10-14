@@ -88,9 +88,9 @@ class Preferences(BaseModel):
     cash_reserve: float = Field(0.0, ge=0, lt=1)
     max_turnover: float | None = Field(None, gt=0, le=1)
     gate_enabled: bool = True
-    c_low: float = Field(0.35, ge=0, le=1)
-    c_high: float = Field(0.75, ge=0, le=1)
-    g_min: float = Field(0.25, ge=0, le=1)
+    c_low: float = Field(0.4, ge=0, le=1)  # research paper Table 6 gate bounds
+    c_high: float = Field(0.8, ge=0, le=1)
+    g_min: float = Field(0.3, ge=0, le=1)
     c_no_news: float = Field(0.75, ge=0, le=1)
     half_life_days: float = Field(3.0, gt=0, le=60)
     cost_schedule: str = "in_equity_delivery"

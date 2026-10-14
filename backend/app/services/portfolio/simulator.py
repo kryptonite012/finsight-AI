@@ -96,7 +96,12 @@ class ExecutionSimulator:
         cost_multiplier: float = 1.0,
         min_trade_fraction: float = 0.001,
         record_trades: bool = True,
+        spread_bps: float = 0.0,
+        impact_eta: float = 0.0,
     ) -> None:
+        """Execution costs follow paper Eq. 17: statutory charges (cost schedule) + half the quoted spread
+        (``spread_bps`` round trip) + square-root market impact ``impact_eta * sqrt(traded value / ADV)``
+        on top of ``slippage_bps``. ADV is the mean close x volume over the 20 sessions before the decision."""
         if initial_capital <= 0:
             raise ValueError("initial_capital must be positive")
         self.panel = panel
@@ -104,6 +109,8 @@ class ExecutionSimulator:
         self.cost_schedule = cost_schedule
         self.slippage = slippage_bps / 10_000.0
         self.cost_multiplier = cost_multiplier
+        self.half_spread = spread_bps / 2 / 10_000.0
+        self.impact_eta = impact_eta
         self.min_trade_fraction = min_trade_fraction
         self.record_trades = record_trades
         self.reset()
@@ -165,6 +172,14 @@ class ExecutionSimulator:
         min_trade = self.min_trade_fraction * port_value
         buy_rate = proportional_cost_rate("BUY", exec_date, self.cost_schedule) * self.cost_multiplier
         traded_value = 0.0
+        adv = self._adv(decision_idx) if self.impact_eta > 0 else None
+
+        def friction(j: int, value: float) -> float:
+            """Per-unit price concession: slippage + half spread + sqrt impact (Eq. 17)."""
+            f = self.slippage + self.half_spread
+            if adv is not None and adv[j] > 0 and value > 0:
+                f += self.impact_eta * math.sqrt(value / adv[j])
+            return min(f, 0.2)
 
         # ---- sells first
         for j in np.argsort(delta):
@@ -180,7 +195,7 @@ class ExecutionSimulator:
             qty = int(self.shares[j]) if tw[j] <= 0 else min(int(self.shares[j]), int(round(-delta[j] / px)))
             if qty <= 0:
                 continue
-            exec_px = px * (1 - self.slippage)
+            exec_px = px * (1 - friction(j, qty * px))
             gross = qty * exec_px
             ch = compute_charges("SELL", gross, exec_date, self.cost_schedule, multiplier=self.cost_multiplier)
             self.shares[j] -= qty
@@ -200,7 +215,7 @@ class ExecutionSimulator:
                 continue
             if delta[j] < min_trade:
                 continue
-            exec_px = px * (1 + self.slippage)
+            exec_px = px * (1 + friction(j, float(delta[j])))
             qty = int(math.floor(delta[j] / (exec_px * (1 + buy_rate))))
             if qty > 0:
                 buys.append((j, qty, exec_px, px))
@@ -229,6 +244,12 @@ class ExecutionSimulator:
         self.cash = max(self.cash, 0.0)
         res.turnover = traded_value / port_value / 2.0 if port_value > 0 else 0.0
         return res
+
+    def _adv(self, i: int, window: int = 20) -> np.ndarray:
+        lo = max(0, i - window + 1)
+        tv = self.panel.close[lo: i + 1] * self.panel.volume[lo: i + 1]
+        with np.errstate(invalid="ignore"):
+            return np.nan_to_num(np.nanmean(np.where(tv > 0, tv, np.nan), axis=0), nan=0.0)
 
     def _record(self, res: RebalanceResult, dec: date, ex: date, tk: str, side: str, qty: int,
                 exec_px: float, ref_px: float, gross: float, ch: Any) -> None:
