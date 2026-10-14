@@ -13,16 +13,21 @@ import { PageHeader, Stat } from "@/components/ui/page";
 import { Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui/overlay";
 import { AreaSeriesChart, BarSeriesChart, LineSeriesChart, PriceChart } from "@/components/charts";
 import { DataTable } from "@/components/ui/data-table";
+import { SymbolPicker } from "@/components/market/SymbolPicker";
+import { useSymbol } from "@/lib/market";
 
 export default function MarketExplorer() {
   const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
   const { range } = useDateRange();
-  const symbols = useQuery({ queryKey: ["market", "symbols-all"], queryFn: () => api("/market/symbols", { query: { page_size: 200, with_data: true } }) });
+  const symbols = useQuery({ queryKey: ["market", "symbols-default"], queryFn: () => api("/market/symbols", { query: { page_size: 5, with_data: true, asset_type: "equity" } }) });
+  const indexList = useQuery({ queryKey: ["market", "symbols-index"], queryFn: () => api("/market/symbols", { query: { page_size: 100, asset_type: "index" } }) });
   const list: any[] = symbols.data?.items ?? [];
-  const symbolId = Number(sp.get("symbol")) || list.find((s) => s.asset_type === "equity")?.id;
-  const sym = list.find((s) => s.id === symbolId);
-  const benchDefault = list.find((s) => s.asset_type === "index" && s.is_demo === sym?.is_demo)?.id;
+  const indices: any[] = indexList.data?.items ?? [];
+  const symbolId = Number(sp.get("symbol")) || list[0]?.id;
+  const symQ = useSymbol(symbolId);
+  const sym = symQ.data;
+  const benchDefault = (indices.find((s) => s.ticker === "NIFTY50" && s.is_demo === sym?.is_demo) ?? indices.find((s) => s.is_demo === sym?.is_demo))?.id;
   const [bench, setBench] = useState<number | undefined>();
   useEffect(() => setBench(benchDefault), [benchDefault]);
 
@@ -54,16 +59,15 @@ export default function MarketExplorer() {
 
   if (symbols.isLoading) return <LoadingBlock rows={10} />;
   if (symbols.error) return <ErrorState error={symbols.error} onRetry={() => symbols.refetch()} />;
-  if (!list.length) return <Card><EmptyState icon={<CandlestickChart />} title="No market data" description="Load demo data or import history in Data Sources." action={<Button onClick={() => nav("/app/data-sources")}>Open Data Sources</Button>} /></Card>;
+  if (!list.length && !symbolId) return <Card><EmptyState icon={<CandlestickChart />} title="No market data" description="Load demo data or import history in Data Sources." action={<Button onClick={() => nav("/app/data-sources")}>Open Data Sources</Button>} /></Card>;
 
   return (
     <div className="space-y-4">
       <PageHeader title="Market Explorer" description="Daily OHLCV, indicators, benchmark comparison and the credibility-weighted news signal for one symbol."
         badges={sym?.is_demo ? <DemoBadge /> : sym ? <Badge tone="info">{sym.exchange}</Badge> : undefined}
         actions={<>
-          <Select aria-label="Symbol" value={symbolId ?? ""} onChange={(e) => setSp({ symbol: e.target.value })} className="w-72">
-            {list.map((s) => <option key={s.id} value={s.id}>{s.ticker} — {s.name}{s.is_demo ? " [demo]" : ""}</option>)}
-          </Select>
+          <SymbolPicker className="w-72" value={sym ?? null} onChange={(s) => setSp({ symbol: String(s.id) })} />
+          {sym && !sym.is_demo && !sym.exchange.startsWith("USER-") && <Button variant="secondary" onClick={() => nav(`/app/stocks/${sym.id}`)}>Live quote & news</Button>}
           {watchlists.data?.length ? (
             <Select aria-label="Add to watchlist" value="" onChange={(e) => e.target.value && addWatch.mutate(Number(e.target.value))} className="w-44">
               <option value="">☆ Add to watchlist…</option>
@@ -119,7 +123,7 @@ export default function MarketExplorer() {
           <Card>
             <CardHeader title="Relative performance (rebased to 100)" actions={
               <Select aria-label="Benchmark" value={bench ?? ""} onChange={(e) => setBench(Number(e.target.value))} className="w-60">
-                {list.filter((s) => s.asset_type === "index").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {indices.map((s) => <option key={s.id} value={s.id}>{s.name}{s.is_demo ? " [demo]" : ""}</option>)}
               </Select>} />
             <CardBody>
               {cmp.data?.mixed_data_warning && <p className="mb-2 text-xs text-warning">Warning: comparing synthetic and real series.</p>}

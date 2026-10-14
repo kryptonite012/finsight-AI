@@ -22,12 +22,14 @@ from app.models import (
     ArticleTicker,
     CredibilityAssessment,
     DataSource,
+    LiveQuote,
     MarketPrice,
     NewsArticle,
     Portfolio,
     SentimentAssessment,
     Symbol,
 )
+from app.services.market_data.session import IST
 from app.services.portfolio.paper import valuation
 
 CONDITION_TYPES = {"price_above", "price_below", "price_move_pct", "credibility_change", "sentiment_shift", "drawdown", "provider_failure"}
@@ -67,6 +69,14 @@ def evaluate_rule(db: Session, rule: AlertRule) -> AlertEvent | None:
     sym = db.get(Symbol, rule.symbol_id) if rule.symbol_id else None
     if t in ("price_above", "price_below", "price_move_pct") and sym:
         rows = _last_two_closes(db, sym.id)
+        verb = "closed at"
+        link = f"/app/market?symbol={sym.id}" if sym.is_demo else f"/app/stocks/{sym.id}"
+        lq = None if sym.is_demo else db.scalar(select(LiveQuote).where(LiveQuote.symbol_id == sym.id))
+        if lq is not None and (not rows or lq.as_of.astimezone(IST).date() > rows[0][0]):
+            # intraday: compare the latest quote against the previous close; fires at most once per session
+            prev = [(lq.as_of.astimezone(IST).date(), lq.prev_close)] if lq.prev_close else []
+            rows = [(lq.as_of.astimezone(IST).date(), lq.price), *prev]
+            verb = f"traded at (quote {lq.as_of.astimezone(IST).strftime('%H:%M')} IST)" if lq.kind != "eod" else "closed at"
         if not rows:
             return None
         d, c = rows[0]
@@ -76,15 +86,15 @@ def evaluate_rule(db: Session, rule: AlertRule) -> AlertEvent | None:
         tag = " (synthetic demo price)" if sym.is_demo else ""
         if t == "price_above" and rule.threshold is not None and c >= rule.threshold:
             rule.state = {**rule.state, "last_fired_key": state_key}
-            return _deliver(db, rule, f"{sym.ticker} closed at {c:,.2f} on {d} (>= {rule.threshold:,.2f}){tag}", c, f"/app/market?symbol={sym.id}")
+            return _deliver(db, rule, f"{sym.ticker} {verb} {c:,.2f} on {d} (>= {rule.threshold:,.2f}){tag}", c, link)
         if t == "price_below" and rule.threshold is not None and c <= rule.threshold:
             rule.state = {**rule.state, "last_fired_key": state_key}
-            return _deliver(db, rule, f"{sym.ticker} closed at {c:,.2f} on {d} (<= {rule.threshold:,.2f}){tag}", c, f"/app/market?symbol={sym.id}")
+            return _deliver(db, rule, f"{sym.ticker} {verb} {c:,.2f} on {d} (<= {rule.threshold:,.2f}){tag}", c, link)
         if t == "price_move_pct" and len(rows) == 2 and rule.threshold:
             r = c / rows[1][1] - 1
             if abs(r) * 100 >= rule.threshold:
                 rule.state = {**rule.state, "last_fired_key": state_key}
-                return _deliver(db, rule, f"{sym.ticker} moved {r:+.2%} on {d} (threshold ±{rule.threshold}%){tag}", r * 100, f"/app/market?symbol={sym.id}")
+                return _deliver(db, rule, f"{sym.ticker} moved {r:+.2%} on {d} (threshold ±{rule.threshold}%){tag}", r * 100, link)
     if t == "credibility_change" and sym:
         last_id = int(rule.state.get("last_assessment_id", 0))
         q = (select(CredibilityAssessment, NewsArticle.title).join(NewsArticle, NewsArticle.id == CredibilityAssessment.article_id)

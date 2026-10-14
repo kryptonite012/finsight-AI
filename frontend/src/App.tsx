@@ -11,6 +11,9 @@ const Register = lazy(() => import("@/features/auth/AuthPages").then((m) => ({ d
 const Reset = lazy(() => import("@/features/auth/AuthPages").then((m) => ({ default: m.ResetPage })));
 const Overview = lazy(() => import("@/features/dashboard/Overview"));
 const Market = lazy(() => import("@/features/market/MarketExplorer"));
+const Markets = lazy(() => import("@/features/markets/MarketsHome"));
+const Stocks = lazy(() => import("@/features/markets/StocksScreener"));
+const StockDetail = lazy(() => import("@/features/markets/StockDetail"));
 const Watchlist = lazy(() => import("@/features/watchlist/WatchlistPage"));
 const News = lazy(() => import("@/features/news/NewsIntelligence"));
 const CredLab = lazy(() => import("@/features/credibility/CredibilityLab"));
@@ -75,6 +78,9 @@ export function App() {
         <Route path="/app" element={<Protected><AppShell /></Protected>}>
           <Route index element={page(<Overview />)} />
           <Route path="market" element={page(<Market />)} />
+          <Route path="markets" element={page(<Markets />)} />
+          <Route path="stocks" element={page(<Stocks />)} />
+          <Route path="stocks/:id" element={page(<StockDetail />)} />
           <Route path="watchlist" element={page(<Watchlist />)} />
           <Route path="news" element={page(<News />)} />
           <Route path="credibility" element={page(<CredLab />)} />

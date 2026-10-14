@@ -46,12 +46,13 @@ export default function Landing() {
       <section className="relative overflow-hidden">
         <div className="bg-grid absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
         <div className="relative mx-auto max-w-6xl px-4 pb-20 pt-16 text-center md:pt-24">
-          <Badge tone="primary" className="mb-6">Research &amp; education platform · simulated trading only</Badge>
+          <Badge tone="primary" className="mb-6">Every NSE &amp; BSE stock · live markets · paper trading with virtual money</Badge>
           <h1 className="mx-auto max-w-4xl text-4xl font-semibold tracking-tight md:text-6xl">
             Trade on <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">verified</span> information — not on noise.
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-base text-muted-foreground md:text-lg">
-            FinSight AI cleans financial data, checks news claims against primary sources, and lets reinforcement-learning portfolios act only on credibility-weighted signals — with every decision traceable and every result honestly evaluated.
+            Follow NIFTY, SENSEX and 4,500+ listed Indian companies with live prices and company news that is checked for credibility.
+            Practise with market, limit and stop-loss orders on real prices using virtual money, then go deeper with AI research tools.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link to="/register"><Button size="lg">Create free account <ArrowRight /></Button></Link>
@@ -61,9 +62,9 @@ export default function Landing() {
 
           <div className="mx-auto mt-14 grid max-w-4xl gap-3 text-left sm:grid-cols-3">
             {[
-              ["No look-ahead", "News only counts after its first-seen time; orders fill at the next open."],
-              ["Separate signals", "Sentiment is tone. Credibility is evidence. Never conflated."],
-              ["Honest results", "Targets stay “Not evaluated” until real evidence supports them."],
+              ["Whole market", "Every equity on NSE (main board + SME) and BSE, official closing prices, 19 indices."],
+              ["News you can weigh", "Headlines for any company, scored for sentiment and credibility — tone is never mistaken for truth."],
+              ["Risk-free practice", "Paper portfolios with real Indian charges (STT, stamp duty, GST) and live-price fills."],
             ].map(([t, b]) => (
               <div key={t} className="rounded-lg border bg-card/70 p-4 shadow-card backdrop-blur">
                 <p className="flex items-center gap-2 text-sm font-medium"><CheckCircle2 className="size-4 text-primary" />{t}</p>

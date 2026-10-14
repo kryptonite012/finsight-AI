@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { BellPlus, Plus, Search, Star, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { istTime, symbolHref, useLiveInterval } from "@/lib/market";
 import { useAction } from "@/lib/hooks";
 import { ago, date, money, pct, toneOf } from "@/lib/format";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -27,7 +28,8 @@ export default function WatchlistPage() {
   useEffect(() => {
     if (!wid && lists.data?.length) setWid(lists.data[0].id);
   }, [lists.data, wid]);
-  const ov = useQuery({ queryKey: ["watchlists", wid, "overview"], queryFn: () => api(`/watchlists/${wid}/overview`), enabled: !!wid, refetchInterval: 60_000 });
+  const interval = useLiveInterval(20_000, 300_000);
+  const ov = useQuery({ queryKey: ["watchlists", wid, "overview"], queryFn: () => api(`/watchlists/${wid}/overview`), enabled: !!wid, refetchInterval: interval });
   const search = useQuery({ queryKey: ["symbol-search", "wl", q], queryFn: () => api("/market/symbols", { query: { q, page_size: 10, asset_type: "equity" } }), enabled: adding });
   const create = useAction(() => api("/watchlists", { method: "POST", body: { name } }), {
     success: "Watchlist created", invalidate: [["watchlists"]], onSuccess: (r: any) => { setWid(r.id); setCreating(false); setName(""); },
@@ -64,7 +66,7 @@ export default function WatchlistPage() {
               <Button size="sm" variant="ghost" className="text-negative" onClick={() => setDel(true)}><Trash2 /> Delete list</Button>
             </>} />
           {ov.error ? <ErrorState error={ov.error} compact /> : (
-            <DataTable loading={ov.isLoading} rows={rows} rowKey={(r: any) => r.item_id} onRowClick={(r: any) => nav(`/app/market?symbol=${r.quote.symbol.id}`)}
+            <DataTable loading={ov.isLoading} rows={rows} rowKey={(r: any) => r.item_id} onRowClick={(r: any) => nav(symbolHref(r.quote.symbol))}
               empty={<EmptyState title="This watchlist is empty" action={<Button onClick={() => setAdding(true)}>Add a symbol</Button>} />}
               columns={[
                 { key: "s", header: "Symbol", sortValue: (r: any) => r.quote.symbol.ticker, cell: (r: any) => (
@@ -78,7 +80,7 @@ export default function WatchlistPage() {
                   <button type="button" className="max-w-[280px] truncate text-left text-xs hover:text-primary" onClick={(e) => { e.stopPropagation(); nav(`/app/news?article=${r.latest_news.id}`); }}>{r.latest_news.title}</button>) : <span className="text-xs text-muted-foreground">—</span> },
                 { key: "cr", header: "Credibility", cell: (r: any) => <CredibilityBadge status={r.credibility_status} /> },
                 { key: "se", header: "Sentiment", hideOnMobile: true, cell: (r: any) => <SentimentBadge label={r.sentiment?.label} polarity={r.sentiment?.polarity} /> },
-                { key: "u", header: "Updated", hideOnMobile: true, cell: (r: any) => <span className="text-xs text-muted-foreground">{r.quote.trade_date ? date(r.quote.trade_date) : "—"}{r.latest_news ? ` · news ${ago(r.latest_news.first_seen_at)}` : ""}</span> },
+                { key: "u", header: "Updated", hideOnMobile: true, cell: (r: any) => <span className="text-xs text-muted-foreground">{r.quote.kind === "delayed" && r.quote.as_of ? `live ${istTime(r.quote.as_of, true)}` : r.quote.trade_date ? date(r.quote.trade_date) : "—"}{r.latest_news ? ` · news ${ago(r.latest_news.first_seen_at)}` : ""}</span> },
                 { key: "a", header: "", align: "right", cell: (r: any) => (
                   <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                     <Button size="icon-sm" variant="ghost" aria-label="Create alert" onClick={() => nav(`/app/alerts?symbol=${r.quote.symbol.id}`)}><BellPlus /></Button>

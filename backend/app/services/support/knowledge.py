@@ -13,6 +13,17 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 ARTICLES: list[dict[str, Any]] = [
+    {"slug": "live-market", "category": "Markets", "title": "Live NSE and BSE prices, indices and company news",
+     "body": "Markets shows NIFTY 50, SENSEX, Bank Nifty and sector indices, market breadth, top gainers and losers and market news. "
+             "All Stocks lists every company listed on NSE and BSE; search by name, ticker, ISIN or BSE code and open any stock for a live "
+             "price, intraday and daily charts, key statistics and company news. Live prices come from a public source and may be delayed: "
+             "every quote shows its exchange time. Official closing prices come from the NSE and BSE bhavcopy each evening. Market hours are "
+             "09:15 to 15:30 IST, Monday to Friday. Information only, not investment advice."},
+    {"slug": "paper-trading-orders", "category": "Portfolios", "title": "Market, limit and stop-loss paper orders",
+     "body": "Click Buy or Sell on a stock page or use the order ticket in Portfolio Simulator. A market order fills immediately at the "
+             "latest price plus slippage. A limit order fills only at your price or better and stays open until then. A stop-loss order "
+             "becomes a market order once the price crosses the trigger. Open orders fill automatically when a newer price meets the "
+             "condition, and can be cancelled from the Orders tab. Paper trading uses virtual money only; nothing is sent to a broker."},
     {"slug": "getting-started", "category": "Getting started", "title": "Getting started with FinSight AI",
      "body": "FinSight AI is a research and education platform. Start on the Overview page. Load the demo dataset from Data Sources "
              "(or Settings) to explore every feature offline. Create a paper portfolio in Portfolio Simulator, run a backtest in the "
@@ -23,7 +34,9 @@ ARTICLES: list[dict[str, Any]] = [
              "announcements are generated. A DEMO DATA badge is always shown. Demo results show how the pipeline works; they are not "
              "evidence about real markets. Demo records are stored separately and never mixed into real-data backtests."},
     {"slug": "real-data", "category": "Data", "title": "Connecting real market data and news",
-     "body": "Go to Data Sources. Yahoo Finance (yfinance) needs no key but is delayed end-of-day data. Alpha Vantage, NewsAPI and Reddit "
+     "body": "Go to Data Sources. The NSE/BSE company lists, official closing prices, live quotes and company news are fetched "
+             "automatically by the worker; administrators can upload the official exchange files if the server cannot reach them. "
+             "Yahoo Finance (yfinance) historical import needs no key. Alpha Vantage, NewsAPI and Reddit "
              "need API keys set as server environment variables (never in the browser). Use Test connection to check status. Import "
              "Nifty 50 history with the historical import control. If a provider fails repeatedly, a circuit breaker pauses it."},
     {"slug": "upload-csv", "category": "Data", "title": "Uploading and cleaning a CSV file",

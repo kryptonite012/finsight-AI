@@ -22,7 +22,17 @@ from sqlalchemy import func, select
 from app.core.config import get_settings
 from app.db.base import utcnow
 from app.db.session import session_scope
-from app.models import DataSource, Holding, Job, MarketPrice, Portfolio, SimulatedOrder, Symbol, WatchlistItem
+from app.models import (
+    AlertRule,
+    DataSource,
+    Holding,
+    Job,
+    MarketPrice,
+    Portfolio,
+    SimulatedOrder,
+    Symbol,
+    WatchlistItem,
+)
 from app.services.ingestion.service import sources_config
 from app.services.market_data.quotes import refresh_quotes
 from app.services.market_data.session import IST, market_status, recent_sessions
@@ -63,6 +73,8 @@ def active_symbol_ids(db: Any, cap: int) -> list[int]:
         select(SimulatedOrder.symbol_id).where(SimulatedOrder.status == "open"),
         select(Holding.symbol_id).join(Portfolio, Portfolio.id == Holding.portfolio_id).where(Portfolio.data_mode == "real"),
         select(WatchlistItem.symbol_id),
+        select(AlertRule.symbol_id).where(AlertRule.enabled.is_(True), AlertRule.symbol_id.is_not(None),
+                                          AlertRule.alert_type.in_(["price_above", "price_below", "price_move_pct"])),
     ):
         for sid in db.scalars(q.distinct()):
             if sid not in ids:

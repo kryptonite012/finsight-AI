@@ -302,3 +302,22 @@ def test_market_session_clock():
     assert st["state"] == "open" and st["is_open"]
     assert market_status(None, datetime(2026, 10, 19, 9, 5, tzinfo=IST))["state"] == "pre_open"
     assert market_status(None, datetime(2026, 10, 19, 15, 31, tzinfo=IST))["next_open"].startswith("2026-10-20T09:15")
+
+
+def test_price_alert_uses_intraday_quote_once_per_session(universe):
+    from app.models import AlertRule
+    from app.services.alerts import evaluate_rule
+
+    with session_scope() as db:
+        u = User(email="alert-live@finsight.example", password_hash="x", role="analyst")
+        db.add(u)
+        db.flush()
+        tcs = db.scalar(select(Symbol).where(Symbol.ticker == "TCS", Symbol.exchange == "NSE"))
+        _quote(db, tcs, 4200.0)
+        rule = AlertRule(user_id=u.id, name="TCS above 4100", alert_type="price_above", symbol_id=tcs.id, threshold=4100,
+                         channels=["in_app"], enabled=True, cooldown_minutes=0, state={})
+        db.add(rule)
+        db.flush()
+        ev = evaluate_rule(db, rule)
+        assert ev is not None and "traded at" in ev.message and "4,200.00" in ev.message
+        assert evaluate_rule(db, rule) is None  # same session: no repeat

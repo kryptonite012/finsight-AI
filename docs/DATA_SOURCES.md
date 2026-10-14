@@ -5,6 +5,10 @@ environment variables (`.env`), are never sent to the browser and are redacted f
 
 | Key | Category | Needs | Cadence / freshness | Notes |
 |---|---|---|---|---|
+| `exchange_master` | market | network or admin upload | daily | NSE `EQUITY_L`/`SME_EQUITY_L` + BSE active scrips, merged by ISIN (~5,000 companies). See [LIVE_MARKET.md](LIVE_MARKET.md). |
+| `exchange_eod` | market | network or admin upload | every evening | Official closes for every listed equity from the NSE/BSE bhavcopies (UDiFF). Labelled "Official close". |
+| `live_quotes` | market | network | on view; 20 s for active symbols while open | Yahoo chart API: intraday quotes/charts, daily history, indices. Unofficial, possibly delayed; always shown with the exchange timestamp. |
+| `google_news` | news | network | on view (20-min cache); market news 15 min | Google News RSS search per company / index; headlines and snippets only. |
 | `demo` | demo | nothing | static, versioned (`demo-v1.2`) | Fictional companies on exchange `DEMO`; injected news→return effects (see below). Always offline. |
 | `yfinance` | market | network | end-of-day / delayed | Unofficial Yahoo Finance access for personal research; review Yahoo's terms. Adjusted close + splits/dividends. |
 | `alpha_vantage` | market | `ALPHA_VANTAGE_API_KEY` | end-of-day | Free tier is heavily rate-limited. |
@@ -24,7 +28,8 @@ environment variables (`.env`), are never sent to the browser and are redacted f
   (default 30); status becomes `down` and a `provider_failure` alert can fire.
 * Status values: `ok`, `degraded`, `down`, `unconfigured`, `unknown`. Freshness is `fresh` while the last success is
   within 2× the polling interval. Each attempt is logged in `data_source_logs`.
-* Nothing is ever labelled "real-time": Yahoo/Alpha Vantage data is end-of-day and displayed as such.
+* Nothing is labelled "real-time". Intraday quotes are labelled "Live · may be delayed" and always show the exchange
+  timestamp; official closes are labelled "Official close"; Alpha Vantage/yfinance imports are end-of-day.
 
 ## Provenance captured
 
@@ -34,7 +39,8 @@ Market bars: provider, retrieval time, symbol, trading date, currency, adjustmen
 
 ## Universe limitations
 
-The bundled Nifty 50 list (`app/services/ingestion/universe.py`) is a single snapshot. Backtests over it carry
+The live universe is the full current NSE/BSE listing (see [LIVE_MARKET.md](LIVE_MARKET.md)); delisted companies are
+deactivated on the next full sync, so it is also a current snapshot. The bundled Nifty 50 list (`app/services/ingestion/universe.py`) is a single snapshot. Backtests over it carry
 **survivorship bias** because historical index membership is not included. Supply membership history to remove it.
 
 ## The synthetic demo dataset

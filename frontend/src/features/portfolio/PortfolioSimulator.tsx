@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -19,6 +19,8 @@ import { ConfirmDialog, Dialog, Tabs, TabsContent, TabsList, TabsTrigger } from 
 import { KV, PageHeader, Stat } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
 import { LineSeriesChart } from "@/components/charts";
+import { OrderForm } from "@/components/market/OrderForm";
+import { useLiveInterval } from "@/lib/market";
 
 const createSchema = z.object({
   name: z.string().min(1, "Required").max(120),
@@ -45,7 +47,7 @@ function CreateDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(ev) => ev.preventDefault()}>
         <Field label="Name" htmlFor="pn" error={e.name?.message} className="sm:col-span-2"><Input id="pn" {...form.register("name")} /></Field>
         <Field label="Initial capital (₹)" htmlFor="pc" error={e.initial_capital?.message}><Input id="pc" type="number" {...form.register("initial_capital")} /></Field>
-        <Field label="Data mode" htmlFor="pm"><Select id="pm" {...form.register("data_mode")}><option value="demo">Demo (synthetic)</option><option value="real">Real (imported EOD data)</option></Select></Field>
+        <Field label="Data mode" htmlFor="pm"><Select id="pm" {...form.register("data_mode")}><option value="demo">Demo (synthetic)</option><option value="real">Real market (live NSE/BSE prices)</option></Select></Field>
         <Field label="Cost schedule" htmlFor="ps" className="sm:col-span-2"><Select id="ps" {...form.register("cost_schedule")}>{sched.data?.map((s: any) => <option key={s.name} value={s.name}>{s.name} — {s.description}</option>)}</Select></Field>
         <Field label="Max position weight" htmlFor="pw" error={e.max_position_weight?.message}><Input id="pw" type="number" step="0.05" {...form.register("max_position_weight")} /></Field>
         <Field label="Cash reserve" htmlFor="pr" error={e.cash_reserve?.message}><Input id="pr" type="number" step="0.05" {...form.register("cash_reserve")} /></Field>
@@ -55,48 +57,11 @@ function CreateDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
 }
 
 function OrderTicket({ pid, mode, holdings }: { pid: number; mode: string; holdings: any[] }) {
-  const syms = useQuery({ queryKey: ["market", "symbols", mode], queryFn: () => api("/market/symbols", { query: { mode, asset_type: "equity", page_size: 200, with_data: true } }) });
-  const [sid, setSid] = useState<number | null>(null);
-  const [side, setSide] = useState<"BUY" | "SELL">("BUY");
-  const [qty, setQty] = useState(10);
-  useEffect(() => { if (!sid && syms.data?.items?.length) setSid(syms.data.items[0].id); }, [syms.data, sid]);
-  const preview = useQuery({ queryKey: ["cost-preview", pid, sid, side, qty], enabled: !!sid && qty > 0,
-    queryFn: () => api(`/portfolios/${pid}/cost-preview`, { query: { symbol_id: sid, side, quantity: qty } }) });
-  const place = useAction(() => api(`/portfolios/${pid}/orders`, { method: "POST", body: { symbol_id: sid, side, quantity: qty } }), {
-    success: (r: any) => (r.status === "filled" ? `Simulated ${r.side} ${r.quantity} ${r.ticker} filled` : `Order rejected: ${r.reject_reason}`),
-    invalidate: [["portfolios"], ["portfolio"], ["overview"]],
-  });
-  const held = holdings.find((h) => h.symbol_id === sid);
-  const ch = preview.data?.charges;
   return (
     <Card>
-      <CardHeader title="Simulated order ticket" icon={<ShoppingCart />} description="Market order at the latest available close + slippage" />
-      <CardBody className="space-y-3">
-        <Field label="Symbol" htmlFor="os"><Select id="os" value={sid ?? ""} onChange={(e) => setSid(Number(e.target.value))}>
-          {syms.data?.items?.map((s: any) => <option key={s.id} value={s.id}>{s.ticker} — {s.name}</option>)}</Select></Field>
-        <div className="grid grid-cols-2 gap-2">
-          {(["BUY", "SELL"] as const).map((s) => (
-            <Button key={s} type="button" variant={side === s ? (s === "BUY" ? "default" : "destructive") : "secondary"} onClick={() => setSide(s)} aria-pressed={side === s}>{s}</Button>
-          ))}
-        </div>
-        <Field label={`Quantity (shares)${held ? ` · holding ${held.quantity}` : ""}`} htmlFor="oq"><Input id="oq" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(0, Math.floor(Number(e.target.value))))} /></Field>
-        {preview.data && (
-          <div className="rounded-md bg-muted/40 p-3 text-xs">
-            <KV cols={1} items={[
-              ["Reference price", `${money(preview.data.reference_price, true)} (${date(preview.data.price_date)})`],
-              ["Execution price", money(preview.data.execution_price, true)],
-              ["Gross value", money(preview.data.gross_value, true)],
-              ["STT · stamp", `${money(ch.stt, true)} · ${money(ch.stamp_duty, true)}`],
-              ["Exchange · SEBI · GST", `${money(ch.exchange_txn, true)} · ${money(ch.sebi_fee, true)} · ${money(ch.gst, true)}`],
-              ["Total charges", <b key="t">{money(ch.total, true)}</b>],
-              ["Schedule", ch.schedule_version],
-            ]} />
-            <p className="mt-2 text-muted-foreground">{preview.data.price_basis}</p>
-          </div>
-        )}
-        <Button className="w-full" onClick={() => place.mutate()} loading={place.isPending} disabled={!sid || qty <= 0}>Place simulated {side.toLowerCase()} order</Button>
-        <p className="text-[11px] text-muted-foreground">Long-only, no leverage, whole shares. Orders breaching cash, position limits or holdings are rejected and logged.</p>
-      </CardBody>
+      <CardHeader title="Simulated order ticket" icon={<ShoppingCart />}
+        description={mode === "real" ? "Market, limit and stop-loss orders at live prices" : "Orders at the latest synthetic close + slippage"} />
+      <CardBody><OrderForm pid={pid} mode={mode} holdings={holdings} /></CardBody>
     </Card>
   );
 }
@@ -104,7 +69,8 @@ function OrderTicket({ pid, mode, holdings }: { pid: number; mode: string; holdi
 export default function PortfolioSimulator() {
   const [sp, setSp] = useSearchParams();
   const { resolved } = useTheme();
-  const list = useQuery({ queryKey: ["portfolios"], queryFn: () => api("/portfolios") });
+  const interval = useLiveInterval(20_000, 300_000);
+  const list = useQuery({ queryKey: ["portfolios"], queryFn: () => api("/portfolios"), refetchInterval: interval });
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -113,10 +79,13 @@ export default function PortfolioSimulator() {
   const pid = Number(sp.get("id")) || list.data?.[0]?.id;
   const p = list.data?.find((x: any) => x.id === pid);
   const history = useQuery({ queryKey: ["portfolio", pid, "history"], queryFn: () => api(`/portfolios/${pid}/history`), enabled: !!pid });
-  const orders = useQuery({ queryKey: ["portfolio", pid, "orders", orderPage, orderStatus], enabled: !!pid,
+  const orders = useQuery({ queryKey: ["portfolio", pid, "orders", orderPage, orderStatus], enabled: !!pid, refetchInterval: interval,
     queryFn: () => api(`/portfolios/${pid}/orders`, { query: { page: orderPage, page_size: 15, status: orderStatus } }) });
   const reset = useAction(() => api(`/portfolios/${pid}/reset`, { method: "POST", body: { confirm: "RESET" } }), {
     success: "Portfolio reset to initial capital", invalidate: [["portfolios"], ["portfolio"]], onSuccess: () => setResetting(false),
+  });
+  const cancel = useAction((oid: number) => api(`/portfolios/${pid}/orders/${oid}/cancel`, { method: "POST" }), {
+    success: "Order cancelled", invalidate: [["portfolio"], ["portfolios"]],
   });
   const del = useAction(() => api(`/portfolios/${pid}`, { method: "DELETE" }), {
     success: "Portfolio deleted", invalidate: [["portfolios"]], onSuccess: () => { setDeleting(false); setSp({}); },
@@ -133,7 +102,7 @@ export default function PortfolioSimulator() {
   return (
     <div className="space-y-4">
       <PageHeader title="Portfolio Simulator" description="Paper trading with itemised Indian transaction costs. Every state change is persisted; nothing is sent to a broker."
-        badges={p?.data_mode === "demo" ? <DemoBadge /> : p ? <Badge tone="info">real EOD data</Badge> : undefined}
+        badges={p?.data_mode === "demo" ? <DemoBadge /> : p ? <Badge tone="info">live market prices</Badge> : undefined}
         actions={<>
           {list.data?.length > 0 && <Select aria-label="Portfolio" value={pid ?? ""} onChange={(e) => setSp({ id: e.target.value })} className="w-60">
             {list.data.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
@@ -145,7 +114,9 @@ export default function PortfolioSimulator() {
         <Card><EmptyState icon={<Wallet />} title="No paper portfolios yet" description="Start with virtual capital and practise with simulated orders." action={<Button onClick={() => setCreating(true)}>Create portfolio</Button>} /></Card>
       ) : (
         <>
-          <Notice tone="info">{p.label}. Fills use the latest stored daily close plus 5 bps slippage — {p.data_mode === "demo" ? "synthetic demo prices" : "delayed end-of-day data"}, not live quotes.</Notice>
+          <Notice tone="info">{p.label}. {p.data_mode === "demo"
+            ? "Fills use the latest synthetic demo close plus 5 bps slippage."
+            : "Fills use the latest observed price (intraday quote, possibly delayed, or the official close) plus 5 bps slippage. Limit and stop-loss orders fill automatically when a newer quote meets the condition; values refresh every 20 seconds while the market is open."}</Notice>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <Stat label="Total value" value={money(v.total_value)} sub={`Initial ${money(p.initial_capital)}`} />
             <Stat label="Return" value={pct(v.total_return, 2, true)} tone={toneOf(v.total_return)} sub={`Realised ${money(v.realized_pnl)} · unrealised ${money(v.unrealized_pnl)}`} />
@@ -191,17 +162,21 @@ export default function PortfolioSimulator() {
                 </TabsContent>
                 <TabsContent value="orders">
                   <Card>
-                    <CardHeader title="Simulated order history" actions={<Select aria-label="Status" value={orderStatus} onChange={(e) => { setOrderStatus(e.target.value); setOrderPage(1); }} className="w-36"><option value="">All</option><option value="filled">Filled</option><option value="rejected">Rejected</option></Select>} />
+                    <CardHeader title="Simulated order history" actions={<Select aria-label="Status" value={orderStatus} onChange={(e) => { setOrderStatus(e.target.value); setOrderPage(1); }} className="w-36"><option value="">All</option><option value="open">Open</option><option value="filled">Filled</option><option value="cancelled">Cancelled</option><option value="rejected">Rejected</option></Select>} />
                     <DataTable loading={orders.isLoading} rows={orders.data?.items} rowKey={(r: any) => r.id}
                       page={orders.data ? { page: orderPage, pages: orders.data.pages, total: orders.data.total, onPage: setOrderPage } : undefined}
                       columns={[
                         { key: "d", header: "Time", cell: (r: any) => <span className="text-xs">{date(r.decision_at, true)}</span> },
-                        { key: "s", header: "Order", cell: (r: any) => <span className="num text-sm"><Badge tone={r.side === "BUY" ? "info" : "warning"}>{r.side}</Badge> {r.quantity} {r.ticker}</span> },
+                        { key: "s", header: "Order", cell: (r: any) => (
+                          <div className="num text-sm"><Badge tone={r.side === "BUY" ? "info" : "warning"}>{r.side}</Badge> {r.quantity} {r.ticker}
+                            {r.order_type && r.order_type !== "MARKET" && <p className="text-[11px] text-muted-foreground">{r.order_type === "LIMIT" ? `Limit ₹${r.limit_price}` : `SL trigger ₹${r.trigger_price}`}</p>}</div>) },
                         { key: "st", header: "Status", cell: (r: any) => <div><StatusBadge status={r.status} />{r.reject_reason && <p className="mt-1 max-w-xs text-[11px] text-negative">{r.reject_reason}</p>}</div> },
                         { key: "p", header: "Fill", align: "right", cell: (r: any) => r.trade ? <span className="num text-xs">{money(r.trade.price, true)}</span> : "—" },
                         { key: "c", header: "Charges", align: "right", cell: (r: any) => r.trade ? <span className="num text-xs" title={JSON.stringify(r.trade.charges)}>{money(r.trade.total_charges, true)}</span> : "—" },
                         { key: "cf", header: "Cash flow", align: "right", cell: (r: any) => r.trade ? <span className="num text-xs">{money(r.trade.net_cash_flow, true)}</span> : "—" },
                         { key: "src", header: "Source", hideOnMobile: true, cell: (r: any) => <Badge>{r.source}</Badge> },
+                        { key: "x", header: "", align: "right", cell: (r: any) => r.status === "open"
+                          ? <Button size="sm" variant="ghost" className="text-negative" onClick={() => cancel.mutate(r.id)} loading={cancel.isPending && cancel.variables === r.id}>Cancel</Button> : null },
                       ]} />
                   </Card>
                 </TabsContent>

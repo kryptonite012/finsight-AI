@@ -248,6 +248,11 @@ def sentiment_history(db: DB, user: CurrentUser, symbol_id: int, days: int = Que
         for i, d in enumerate(dates)]}
 
 
+@router.get("/symbols/{symbol_id}")
+def symbol_detail(symbol_id: int, db: DB, user: CurrentUser) -> dict:
+    return symbol_out(get_symbol(db, user, symbol_id))
+
+
 @router.get("/symbols/{symbol_id}/summary")
 def symbol_summary(symbol_id: int, db: DB, user: CurrentUser) -> dict:
     s = get_symbol(db, user, symbol_id)

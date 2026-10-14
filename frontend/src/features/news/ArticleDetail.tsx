@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 
 export function SourceLink({ url, isDemo, children }: { url: string | null; isDemo?: boolean; children?: React.ReactNode }) {
   if (!url) return <span className="text-xs text-muted-foreground">no URL provided</span>;
+  // feeds are untrusted: only ever link to http(s) pages (never javascript:/data: URLs)
+  if (!/^https?:\/\//i.test(url)) return <span className="text-xs text-muted-foreground" title={url}>unsupported link</span>;
   if (isDemo || url.includes("demo.finsight.local")) {
     return <span className="text-xs text-muted-foreground" title={url}>{children ?? "source"} <Badge tone="demo">synthetic link — no real page</Badge></span>;
   }

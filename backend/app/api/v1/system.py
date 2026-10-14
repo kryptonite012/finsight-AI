@@ -306,7 +306,11 @@ class AlertIn(BaseModel):
 
 
 def alert_out(r: AlertRule) -> dict:
-    return {"id": r.id, "name": r.name, "alert_type": r.alert_type, "symbol_id": r.symbol_id, "portfolio_id": r.portfolio_id, "threshold": r.threshold,
+    from sqlalchemy.orm import object_session
+
+    sess = object_session(r)
+    sym = sess.get(Symbol, r.symbol_id) if sess is not None and r.symbol_id else None
+    return {"id": r.id, "name": r.name, "alert_type": r.alert_type, "symbol_id": r.symbol_id, "ticker": sym.ticker if sym else None, "portfolio_id": r.portfolio_id, "threshold": r.threshold,
             "channels": r.channels, "enabled": r.enabled, "cooldown_minutes": r.cooldown_minutes,
             "last_triggered_at": r.last_triggered_at.isoformat() if r.last_triggered_at else None, "created_at": r.created_at.isoformat()}
 
