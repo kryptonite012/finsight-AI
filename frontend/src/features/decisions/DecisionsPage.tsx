@@ -120,7 +120,23 @@ export function DecisionDetail({ id, onApplied }: { id: number; onApplied?: () =
         {ex.perturbation_sensitivity && (
           <div className="mt-3"><p className="mb-2 text-xs text-muted-foreground">{ex.perturbation_sensitivity.method}</p><SensitivityBars values={ex.perturbation_sensitivity.values} /></div>
         )}
-        <p className="mt-3 text-[11px] text-muted-foreground">Explanations describe how the policy responded to its inputs; they are not causal claims. SHAP is not shown for RL policies because it is not reliable for them.</p>
+        {ex.shap_groups && (
+          <div className="mt-3">
+            <p className="mb-2 text-xs text-muted-foreground">Shapley attribution over the policy's input groups (paper Section 3.8): how much each group moved the proposed weights, in total weight changed.</p>
+            <SensitivityBars values={ex.shap_groups.group_importance} />
+            {Object.keys(ex.shap_groups.per_asset ?? {}).length > 0 && (
+              <DataTable dense rows={Object.entries(ex.shap_groups.per_asset)} rowKey={(r: any) => r[0]} columns={[
+                { key: "t", header: "Asset", cell: (r: any) => <span className="num text-xs">{r[0]}</span> },
+                ...["price_features", "sentiment", "credibility", "previous_weights"].map((g) => ({
+                  key: g, header: g.replace("_", " "), align: "right" as const,
+                  cell: (r: any) => <span className={cn("num text-xs", r[1][g] > 0 ? "text-positive" : r[1][g] < 0 ? "text-negative" : "")}>{r[1][g] > 0 ? "+" : ""}{(r[1][g] * 100).toFixed(1)}%</span>,
+                })),
+              ]} />
+            )}
+            <p className="mt-1 text-[11px] text-muted-foreground">{ex.shap_groups.method}. Absent groups are set to neutral values (training mean, no sentiment, no-news credibility, all-cash).</p>
+          </div>
+        )}
+        <p className="mt-3 text-[11px] text-muted-foreground">Explanations describe how the policy responded to its inputs; they are not causal claims.</p>
       </div>
 
       <div className="rounded-lg border p-4">

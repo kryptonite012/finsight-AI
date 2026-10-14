@@ -191,6 +191,11 @@ place. See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
   does not activate it.
 * **RL**: Model Training → PPO/DQN (CPU budgets of 3k–30k steps are practical). Approve a model before using it in
   AI Decisions.
+* **Paper protocol**: the presets `paper_baselines`, `ablation_grid_quick` / `ablation_grid` (A0–A8) and
+  `paper_protocol` follow the research paper's settings (θ = 0.5, gate 0.4 / 0.8 / 0.3, MLP 256×256, median seed).
+  The combined credibility model (Eq. 11) is trained from Credibility Lab → *Combined model & sources*. Section 4
+  (Table 11, Table 12, Figs 5–7) is recomputed on the Reports page and by `scripts/paper_analysis.py`. Full map:
+  [docs/PAPER_MAPPING.md](docs/PAPER_MAPPING.md).
 * **Backtests**: Backtesting Lab → choose a preset (`Quick demo` ≈ 10 s; `RL small` a few minutes on CPU) →
   results stream live. CLI: `python scripts/run_evaluation.py backtest --config ml/evaluation/configs/demo_baselines.json`.
 
@@ -239,7 +244,9 @@ formula-injection protection, SSRF guard, secret redaction and audit logs. Detai
 | Out-of-sample net Sharpe > 1.0 | **Not evaluated**: no real-data run |
 | ≥ 5 real datasets evaluated | **Not evaluated** |
 
-The app computes these live and never counts synthetic results. Methodology: [docs/EVALUATION.md](docs/EVALUATION.md);
+The app computes these live and never counts synthetic results. Paper results that need the IFM dataset,
+LIAR/FakeNewsNet, Financial PhraseBank, 2015–2025 NSE point-in-time data or GPU time are listed in
+[docs/PAPER_MAPPING.md](docs/PAPER_MAPPING.md#not-reproducible-from-code-alone). Methodology: [docs/EVALUATION.md](docs/EVALUATION.md);
 models: [docs/MODEL_CARD.md](docs/MODEL_CARD.md); verification status: [docs/VERIFICATION_REPORT.md](docs/VERIFICATION_REPORT.md).
 
 ## 17. Future extensions

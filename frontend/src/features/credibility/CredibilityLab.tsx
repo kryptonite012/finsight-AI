@@ -14,6 +14,7 @@ import { KV, PageHeader } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
 import { LineSeriesChart } from "@/components/charts";
 import { ArticleDetail } from "@/features/news/ArticleDetail";
+import { ClustersCard, SourcesCard, StackerCard } from "./PaperCredibility";
 
 const EXAMPLES = [
   { title: "BREAKING!!! Jalvayu Renewables to win MASSIVE Rs 9,000 crore order — sure shot multibagger", body: "Sources say the deal is guaranteed. Act now before it's too late!!", publisher: "Unknown Telegram channel" },
@@ -89,6 +90,7 @@ export default function CredibilityLab() {
         <TabsList>
           <TabsTrigger value="analyze">Analyse an article</TabsTrigger>
           <TabsTrigger value="models">Models & evaluation</TabsTrigger>
+          <TabsTrigger value="paper">Combined model & sources</TabsTrigger>
           <TabsTrigger value="method">Method</TabsTrigger>
           <TabsTrigger value="targets">Research targets</TabsTrigger>
           {isReviewer && <TabsTrigger value="review">Review queue</TabsTrigger>}
@@ -151,6 +153,13 @@ export default function CredibilityLab() {
                 <CardBody><ModelEval m={m} /><p className="mt-3 text-xs text-muted-foreground">{m.notes}</p></CardBody>
               </Card>
             ))}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="paper">
+          <div className="grid gap-4">
+            <StackerCard canTrain={isReviewer} />
+            <div className="grid gap-4 xl:grid-cols-2"><SourcesCard /><ClustersCard /></div>
           </div>
         </TabsContent>
 

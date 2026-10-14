@@ -41,9 +41,15 @@ positive class), Brier score, ECE, reliability curve. Explanations are exact lin
 | conflicting | `unverified`, low confidence |
 | insufficient / unavailable | `likely_credible` only if calibrated P ≥ 0.7; `suspect` if P ≤ 0.3; else `unverified` |
 
-A missing filing is never treated as proof of falsity. The gate weight `c_k` is a documented **heuristic
-confidence weight**, not a calibrated probability: supported 0.6+0.4P, contradicted 0.05+0.1P,
-conflicting 0.2+0.3P, otherwise 0.15+0.7P.
+A missing filing is never treated as proof of falsity (V⁺ = V⁻ = 0 is neutral).
+
+**Combined credibility c_k (paper Eq. 11)**: c_k = σ(b₀ + b₁·logit(P_text) + b₂·V⁺ + b₃·V⁻ + b₄·logit(q̂) + context),
+with context = liquidity, small/micro cap and re-share burst. q̂ is the Eq. 10 Beta-posterior source reputation
+(prior strength K = 10, unknown sources Beta(2,2)), computed point-in-time from filing outcomes and accepted analyst
+labels. Until a stacker is trained, documented prior coefficients are used (`PRIOR_COEF` in `stacking.py`). Training
+(`POST /credibility/stacker/train`) fits a logistic regression on a 60/20/20 time split and calibrates it with
+isotonic regression. Items with c_k < θ = 0.5 do not move the sentiment signal (Eq. 1), but they still lower c̄,
+which drives the exposure gate.
 
 **Bundled model in the demo**: `credibility-logreg` trained on *synthetic* template-generated labels (8 % label
 noise). Synthetic test accuracy ≈ 0.92, macro-F1 ≈ 0.92, ECE ≈ 0.05. This shows the training pipeline works; it is
@@ -51,18 +57,20 @@ noise). Synthetic test accuracy ≈ 0.92, macro-F1 ≈ 0.92, ECE ≈ 0.05. This 
 `evaluated` and **not activated** by default (the uncalibrated heuristic is active until an analyst activates a model).
 
 **Known limitations**: English only; rule-based stance misses paraphrased contradictions; evidence coverage depends
-on authorised announcement feeds; source-reputation priors are configured values, not judgements.
+on authorised announcement feeds; source-reputation scores are model inputs with stated uncertainty, not judgements about publishers, and are not
+published outside the workspace.
 
 ## 3. Portfolio policies (RL)
 
 | | PPO | DQN |
 |---|---|---|
-| Library | Stable-Baselines3 (PyTorch), MLP 64×64 | Stable-Baselines3 DQN (target network), MLP 64×64 |
-| Action space | Box(−3,3)^(N+1) → softmax over assets + cash | 7 documented portfolio templates (cash, equal weight, momentum top-3, sentiment top-3, half-equal, low-vol top-3, hold) |
+| Library | Stable-Baselines3 (PyTorch), MLP 256×256, clip 0.2 | Stable-Baselines3 DQN (target network), MLP 256×256 |
+| Action space | Box(−3,3)^(N+1) → softmax over assets + cash | the paper's 5 moves: hold, shift 5 % to the highest-sentiment asset, reduce equity 10 %, increase equity 10 %, equal weight (models trained earlier keep the 7 templates) |
 | State | per asset: 8 scaled price/volume features + S(i,t) + c̄(i,t) + news intensity; weights, drawdown, last turnover | same |
 | Reward | log(V_{t+h}/V_t) − γ_dd·max(0, ΔDD), net of all modelled costs, clipped to [−1, 1] | same |
 
 Models trained here are labelled `trained_by_project` with artifact SHA-256, training window, seed, hardware and
 curves. Lifecycle: registered → trained → evaluated → approved (→ retired); only approved RL models can generate
 paper-portfolio decisions. Explanations: PPO action mean/std and critic value, DQN Q-values, and perturbation
-sensitivity of the proposed weights (descriptive). SHAP is deliberately not shown for RL policies.
+sensitivity of the proposed weights, plus exact Shapley values over four feature groups (price, sentiment,
+credibility, portfolio state; paper §3.9) computed against a no-news baseline. These are descriptive, not causal.

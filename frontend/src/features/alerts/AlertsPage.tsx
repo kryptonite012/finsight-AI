@@ -20,6 +20,7 @@ const TYPES: Record<string, { label: string; symbol?: boolean; threshold?: strin
   price_below: { label: "Price crosses below", symbol: true, threshold: "Price level" },
   price_move_pct: { label: "Large daily move", symbol: true, threshold: "Absolute move %" },
   credibility_change: { label: "New suspect/contradicted news", symbol: true },
+  misinformation_cluster: { label: "Misinformation cluster (symbol optional)", symbol: true, threshold: "Minimum low-credibility items in 48 h" },
   sentiment_shift: { label: "Sentiment shift", symbol: true, threshold: "Polarity change (0–2)" },
   drawdown: { label: "Portfolio drawdown", portfolio: true, threshold: "Drawdown %" },
   provider_failure: { label: "Data provider failure" },

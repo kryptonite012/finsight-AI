@@ -14,6 +14,7 @@ import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
 import { KV, PageHeader } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
 import { cn } from "@/lib/utils";
+import { PaperSection4 } from "./PaperSection4";
 
 const CLASS_TONE: Record<string, any> = { synthetic: "demo", real: "positive", user: "info", mixed: "warning", none: "neutral" };
 
@@ -114,6 +115,7 @@ export default function ReportsPage() {
         </Card>
         <Card><CardBody>{id ? <ReportView id={id} /> : <EmptyState title="Select a report" />}</CardBody></Card>
       </div>
+      <PaperSection4 />
       <Dialog open={creating} onOpenChange={setCreating} title="Generate report" description="Choose the results to include. Reports always contain provenance, methodology, cost assumptions, targets and limitations."
         footer={<Button onClick={() => create.mutate()} loading={create.isPending} disabled={!title}>Generate</Button>}>
         <div className="space-y-3">

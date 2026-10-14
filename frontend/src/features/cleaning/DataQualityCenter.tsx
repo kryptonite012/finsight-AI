@@ -68,6 +68,11 @@ function RulesForm({ value, onChange }: { value: any; onChange: (v: any) => void
   const set = (k: string, v: any) => onChange({ ...value, [k]: v });
   return (
     <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Cleaning layer" htmlFor="r0" className="sm:col-span-2" hint="Generic = mean imputation + z-score clipping of returns (the paper's H3 / A7 comparison arm); it ignores trading calendars, corporate actions and announcements">
+        <Select id="r0" value={value.mode ?? "finance"} onChange={(e) => set("mode", e.target.value)}>
+          <option value="finance">Finance-aware (recommended)</option><option value="generic">Generic (comparison baseline)</option>
+        </Select>
+      </Field>
       <Field label="Missing price fields" htmlFor="r1" hint="Missing sessions are never filled">
         <Select id="r1" value={value.missing_price_strategy} onChange={(e) => set("missing_price_strategy", e.target.value)}>
           <option value="flag">Flag only</option><option value="ffill_limited">Forward-fill within observed session</option><option value="drop_row">Drop rows without close</option>
