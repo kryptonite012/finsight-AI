@@ -11,9 +11,10 @@ evaluated.
 > short selling or derivatives, and nothing here is investment advice. The bundled demo dataset is **synthetic** and is
 > labelled as such everywhere.
 
-**Put it online:** the repository deploys as a single service with a Render Blueprint (`render.yaml`). The
-setup is New → Blueprint → choose the repo → enter your email as `ADMIN_EMAILS` → Apply. Step-by-step
-instructions, free-plan limits and other hosts are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**Put it online:** the recommended free host is a Hugging Face Space (no credit card). Create a Docker Space, add
+the `HF_TOKEN` secret and `HF_SPACE` variable to this GitHub repository, and every merge to `main` deploys to
+`https://<user>-<space>.hf.space`. Render and any Docker host also work. Step-by-step instructions and free-plan
+limits are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 

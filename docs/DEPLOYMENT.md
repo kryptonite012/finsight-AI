@@ -2,10 +2,38 @@
 
 FinSight AI ships as **one Docker image** (`Dockerfile` at the repository root): the FastAPI process serves the API,
 the built website and the live event stream from a single URL. On first start it runs migrations and, optionally,
-loads the clearly-labelled synthetic demo data. Any host that can run a Dockerfile works; Render is the documented
-one-click path because the repository includes a Blueprint (`render.yaml`).
+loads the clearly-labelled synthetic demo data. Any host that can run a Dockerfile works. The recommended free path
+is a Hugging Face Space (Option A), which redeploys automatically on every merge to `main`.
 
-## Option A — Render (about 10 minutes, free plan available)
+## Option A — Hugging Face Spaces (free, no credit card, auto-deploys from GitHub)
+
+The free CPU tier has 2 vCPU and 16 GB RAM, which is enough to include PPO/DQN training. The Space image is
+`deploy/huggingface/Dockerfile`; the workflow `.github/workflows/deploy-huggingface.yml` publishes `main` to it.
+
+1. Create a free account at <https://huggingface.co/join>.
+2. Create the Space: <https://huggingface.co/new-space>. Name it, e.g., `finsight-ai`, choose **Docker** →
+   **Blank**, hardware **CPU basic (free)**, visibility **Public**, and click **Create Space**.
+3. In the Space, open **Settings → Variables and secrets** and add:
+   * secret `JWT_SECRET`: a random string of 32+ characters (for example, the output of `openssl rand -hex 32`);
+   * secret `ADMIN_EMAILS`: your email address, so only you become admin when you register;
+   * optional secret `DATABASE_URL`: a PostgreSQL URL. See "Keeping data" below.
+4. Create a Hugging Face access token with **Write** permission: <https://huggingface.co/settings/tokens>.
+5. In GitHub, open the repository → **Settings → Secrets and variables → Actions**:
+   * **Secrets** tab → **New repository secret**: name `HF_TOKEN`, value = the token from step 4;
+   * **Variables** tab → **New repository variable**: name `HF_SPACE`, value = `your-hf-username/finsight-ai`.
+6. Open **Actions → Deploy to Hugging Face Space → Run workflow**. Later merges to `main` deploy automatically.
+7. The Space builds for about 10–15 minutes. Then open **`https://your-hf-username-finsight-ai.hf.space`**. Share
+   this direct address, not the `huggingface.co/spaces/...` page: sign-in cookies are not sent inside the embedded
+   frame on that page, and the app refuses to be framed.
+
+**Keeping data.** A free Space's disk is reset whenever the Space restarts (after a rebuild, or after 48 hours
+without visitors). The demo data is recreated automatically, but registered accounts and their portfolios are lost.
+To keep them, create a free PostgreSQL database (for example, Neon at <https://neon.tech>, no card required) and put
+its connection string in the Space secret `DATABASE_URL`. Migrations run on every start.
+
+**Sleeping.** A free Space sleeps after 48 hours without visitors; the next visit wakes it in about a minute.
+
+## Option B — Render (about 10 minutes, free plan available)
 
 1. **Make the code available on the branch you deploy.** Merge branch `claude/laughing-cori-6yp3tp` into your
    default branch, or pick that branch in step 4.
@@ -49,7 +77,7 @@ one-click path because the repository includes a Blueprint (`render.yaml`).
   cookies and the API are same-origin.
 * **Turning off the public demo.** Set `SEED_DEMO_ON_START=false`. Existing demo rows stay until you delete them.
 
-## Option B — any Docker host (VPS, Railway, Fly.io, a home server)
+## Option C — any Docker host (VPS, Railway, Fly.io, a home server)
 
 ```bash
 docker build -t finsight-ai .            # add --build-arg INSTALL_RL=1 for PPO/DQN (≥ 2 GB RAM)
