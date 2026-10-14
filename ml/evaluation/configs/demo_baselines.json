@@ -1,0 +1,5 @@
+{
+  "strategies": ["buy_and_hold", "equal_weight", "price_only", "rule_based"],
+  "max_folds": 3,
+  "analyses": {"bootstrap": true, "placebo": true, "cost_sensitivity": true, "threshold_sensitivity": true}
+}

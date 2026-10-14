@@ -1,0 +1,46 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: finsight }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install (CPU torch)
+        run: |
+          uv venv --python 3.12
+          uv pip install --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu "torch>=2.5"
+          uv pip install -r pyproject.toml --extra dev --extra rl --extra providers
+      - name: Lint
+        run: .venv/bin/ruff check app tests
+      - name: Type check
+        run: .venv/bin/mypy
+      - name: Tests (SQLite)
+        run: .venv/bin/pytest -q
+      - name: Migrations on PostgreSQL
+        env: { DATABASE_URL: "postgresql+psycopg://postgres:postgres@localhost:5432/finsight" }
+        run: .venv/bin/alembic upgrade head && .venv/bin/alembic downgrade base && .venv/bin/alembic upgrade head
+      - name: Dependency audit
+        run: uv pip install pip-audit && .venv/bin/pip-audit --progress-spinner off || true
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

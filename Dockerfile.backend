@@ -1,0 +1,22 @@
+# FinSight AI backend (API + worker share this image).
+# CPU-only by default. Set INSTALL_RL=0 to skip torch/stable-baselines3 (~smaller image; RL strategies then report "unavailable").
+FROM python:3.12-slim AS base
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends git curl && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 finsight
+WORKDIR /app/backend
+ARG INSTALL_RL=1
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN pip install uv==0.5.11 \
+ && if [ "$INSTALL_RL" = "1" ]; then \
+      uv pip install --system --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu "torch>=2.5" && \
+      uv pip install --system -r pyproject.toml --extra providers --extra rl ; \
+    else uv pip install --system -r pyproject.toml --extra providers ; fi
+COPY backend/ ./
+COPY configs/ /app/configs/
+COPY scripts/ /app/scripts/
+RUN mkdir -p /app/backend/data /app/ml/artifacts /app/ml/model_cache && chown -R finsight /app
+USER finsight
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --retries=5 CMD curl -fsS http://localhost:8000/api/v1/health || exit 1
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]

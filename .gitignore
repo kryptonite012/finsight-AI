@@ -37,3 +37,5 @@ configs/application.yaml
 .DS_Store
 .idea/
 .vscode/
+*.tsbuildinfo
+ml/evaluation/results/*.json
