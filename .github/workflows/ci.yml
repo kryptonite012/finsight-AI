@@ -64,3 +64,20 @@ jobs:
             -d '{"email":"demo@finsight.example","password":"DemoPass123!"}' | grep -q access_token
       - if: always()
         run: docker logs fs || true
+
+  space-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Hugging Face Space image
+        run: docker build -f deploy/huggingface/Dockerfile -t finsight-space .
+      - name: Smoke test it the way Spaces run it (uid 1000, port 7860, no secrets set)
+        run: |
+          docker run -d --name space --user 1000 -p 7860:7860 finsight-space
+          for i in $(seq 1 120); do curl -fsS localhost:7860/api/v1/health && break; sleep 2; done
+          curl -fsS localhost:7860/ | grep -q '<div id="root">'
+          curl -fsS -X POST localhost:7860/api/v1/auth/login -H 'content-type: application/json' \
+            -d '{"email":"demo@finsight.example","password":"DemoPass123!"}' | grep -q access_token
+          docker exec space python -c "import stable_baselines3, torch; print('RL available', torch.__version__)"
+      - if: always()
+        run: docker logs space || true
