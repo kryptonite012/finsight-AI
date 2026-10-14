@@ -6,7 +6,7 @@ same everywhere, and website updates reach every app without reinstalling.
 | | What it is | How people get it |
 |---|---|---|
 | **Installable web app** | The site itself, installed with its own icon and window | Chrome/Edge: **Install app** button in FinSight's header, or the browser menu → *Install FinSight AI*. iPhone/iPad Safari: Share → *Add to Home Screen* |
-| **Native installers** | `FinSight-AI-Setup.exe` (Windows), `FinSight-AI.dmg` (macOS, Apple silicon and Intel), `FinSight-AI.apk` (Android 7+) | Download links on the landing page's *Get the app* section, which point to the latest GitHub release |
+| **Native installers** | `FinSight-AI-Setup.exe` (Windows), `FinSight-AI.dmg` (macOS, Apple silicon and Intel), `FinSight-AI.apk` (Android 7+) | Download buttons in the landing page's *Get the app* section |
 
 The native apps live in `apps/`:
 
@@ -23,8 +23,9 @@ The site must be live first (see `docs/DEPLOYMENT.md`).
    address, for example `https://your-hf-username-finsight-ai.hf.space`. If you deploy with a Hugging Face Space and
    `HF_SPACE` is already set, you can skip this; the address is derived from it.
 2. **Actions → Build apps → Run workflow**. Pushing a tag such as `v1.0.0` does the same.
-3. After about 15 minutes the three files are on <https://github.com/kryptonite012/finsight-AI/releases/latest>,
-   and the landing page's download buttons work.
+3. After about 15 minutes the three files are on the GitHub release page (private while the repository is private)
+   and, when `HF_TOKEN` is set, in the public Hugging Face dataset `<user>/finsight-ai-downloads`. The website's
+   download buttons (`/downloads/<file>`) redirect to that dataset; the Space deploy sets `APP_DOWNLOADS_URL`.
 
 Pull requests that change `apps/` build all three apps as a check but publish nothing.
 

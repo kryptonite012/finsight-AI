@@ -3,7 +3,9 @@
 #
 # Publish a release:  Actions -> Build apps -> Run workflow (or push a tag such as v1.0.0).
 #   The installers then appear on https://github.com/<owner>/<repo>/releases/latest
-# Site address: repository variable APP_URL (e.g. https://your-site.example), else derived from HF_SPACE.
+# Site address: repository variable APP_URL, else derived from HF_SPACE (default sarthak012/finsight-ai).
+# With HF_TOKEN set, the installers are also uploaded to the public Hugging Face dataset <user>/finsight-ai-downloads,
+# which the website's download buttons use (the GitHub repository is private).
 # Optional Android signing secrets (keep the same key for every release): ANDROID_KEYSTORE_BASE64,
 # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. See docs/APPS.md.
 name: Build apps
@@ -34,7 +36,7 @@ jobs:
       - id: c
         env:
           APP_URL: ${{ vars.APP_URL }}
-          HF_SPACE: ${{ vars.HF_SPACE }}
+          HF_SPACE: ${{ vars.HF_SPACE || 'sarthak012/finsight-ai' }}
           EVENT: ${{ github.event_name }}
           PUBLISH_INPUT: ${{ inputs.publish }}
         run: |
@@ -180,6 +182,32 @@ jobs:
           path: out
           merge-multiple: true
       - run: ls -la out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish the installers on Hugging Face (public downloads for the website)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE || 'sarthak012/finsight-ai' }}
+          VERSION: ${{ needs.config.outputs.version }}
+        run: |
+          set -eu
+          if [ -z "${HF_TOKEN:-}" ]; then echo "HF_TOKEN not set; skipping Hugging Face upload."; exit 0; fi
+          pip install --quiet "huggingface_hub==1.33.0"
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo = os.environ["HF_SPACE"].split("/")[0] + "/finsight-ai-downloads"
+          api.create_repo(repo, repo_type="dataset", private=False, exist_ok=True)
+          with open("out/README.md", "w") as fh:
+              fh.write("# FinSight AI app downloads\n\nInstallers for Windows, macOS and Android, version "
+                       + os.environ["VERSION"] + ". Research and education only; not investment advice.\n")
+          api.upload_folder(repo_id=repo, repo_type="dataset", folder_path="out",
+                            allow_patterns=["FinSight-AI*", "README.md"],
+                            commit_message="Release " + os.environ["VERSION"])
+          print(f"https://huggingface.co/datasets/{repo}")
+          PY
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.config.outputs.version }}
