@@ -65,7 +65,9 @@ def parse_feed(content: bytes) -> list[dict[str, Any]]:
         if body == publisher:
             body = ""
         if title:
-            out.append({"title": title[:500], "body": body[:2000], "url": e.get("link"), "publisher": publisher[:200],
+            link = e.get("link")
+            out.append({"title": title[:500], "body": body[:2000], "publisher": publisher[:200],
+                        "url": link if link and len(link) <= 1000 else None,  # news_articles.url is VARCHAR(1000)
                         "published_at": _parse_dt(e.get("published") or e.get("updated"))})
     return out
 

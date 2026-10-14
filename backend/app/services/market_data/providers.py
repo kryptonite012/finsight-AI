@@ -47,7 +47,7 @@ class LiveQuoteProvider(BaseProvider):
         "live_quotes", "Intraday quotes (Yahoo Finance chart API)", "market",
         "Intraday prices, day range and intraday charts for stocks and indices. Unofficial and possibly delayed; "
         "every quote shows its exchange timestamp.",
-        False, "on demand; every 20 s for active symbols while the market is open",
+        False, "on view; every 20 s for active symbols in market hours",
         "Unofficial endpoint for personal/research use. For a commercial product use a licensed real-time feed "
         "(exchange-authorised vendor or broker API).",
         "Unpublished; bounded fan-out and caching applied",
@@ -65,7 +65,7 @@ class GoogleNewsProvider(BaseProvider):
     info = ProviderInfo(
         "google_news", "Company & index news (Google News RSS)", "news",
         "Headlines for any listed company or index, searched by name, then run through sentiment and credibility.",
-        False, "on demand (20-minute cache per company); market news every 15 min",
+        False, "on view (20-min cache); market news every 15 min",
         "Public RSS headlines and snippets only; articles are not scraped. Review Google's terms for commercial use.",
     )
 

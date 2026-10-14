@@ -321,3 +321,17 @@ def test_price_alert_uses_intraday_quote_once_per_session(universe):
         ev = evaluate_rule(db, rule)
         assert ev is not None and "traded at" in ev.message and "4,200.00" in ev.message
         assert evaluate_rule(db, rule) is None  # same session: no repeat
+
+
+def test_provider_metadata_fits_data_source_columns():
+    """PostgreSQL enforces VARCHAR lengths (SQLite does not): registry text must fit the data_sources columns."""
+    from app.models import DataSource
+    from app.services.ingestion.service import provider_registry
+
+    cols = DataSource.__table__.c
+    for key, p in provider_registry().items():
+        i = p.info
+        for field, value in (("key", i.key), ("name", i.name), ("category", i.category), ("description", i.description),
+                             ("cadence", i.cadence), ("terms_note", i.terms_note), ("rate_limit_info", i.rate_limit_info)):
+            limit = cols[field].type.length
+            assert len(value) <= limit, f"{key}.{field} is {len(value)} chars (column allows {limit})"
