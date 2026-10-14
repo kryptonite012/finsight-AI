@@ -1,0 +1,41 @@
+# FinSight AI — data source configuration. Copy to data_sources.yaml to customise.
+# Credentials are NEVER stored here; they come from environment variables (see .env.example).
+
+polling:
+  yfinance_minutes: 1440        # daily bars; Yahoo data is delayed/end-of-day, never labelled real-time
+  alpha_vantage_minutes: 1440   # free tier is heavily rate limited (see provider terms)
+  rss_minutes: 30
+  sec_edgar_minutes: 360
+  reddit_minutes: 60
+  newsapi_minutes: 120
+
+circuit_breaker:
+  failure_threshold: 3          # consecutive failures before the circuit opens
+  open_minutes: 30              # how long to skip a failing provider
+
+rss_feeds:
+  # Public RSS endpoints. Availability and terms are controlled by each publisher; review their terms.
+  - name: Economic Times Markets
+    url: https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms
+  - name: Moneycontrol Business
+    url: https://www.moneycontrol.com/rss/business.xml
+  - name: Livemint Markets
+    url: https://www.livemint.com/rss/markets
+
+reddit:
+  subreddits: [IndianStockMarket, IndiaInvestments]
+  limit: 50
+
+sec_edgar:
+  # CIKs of US-listed securities to monitor (e.g. Indian ADRs). Requires SEC_EDGAR_USER_AGENT with contact info.
+  ciks: ["0001103838", "0001163845"]   # examples: Infosys, Wipro ADR filers — verify before use
+
+# Publisher reputation priors in [0, 1]. These are configured priors used as ONE classifier feature,
+# not a verdict about any publisher. Unknown publishers receive no prior (neutral 0.5 feature value).
+publisher_reputation:
+  "Demo Financial Times of India": 0.85
+  "Demo Market Wire": 0.8
+  "Demo Business Standard Daily": 0.85
+  "StockTipsGuru (Demo Blog)": 0.2
+  "MultibaggerAlerts (Demo Forum)": 0.15
+  "DalalBuzz (Demo Social)": 0.2

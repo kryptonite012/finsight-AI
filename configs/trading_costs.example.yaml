@@ -1,0 +1,80 @@
+# FinSight AI — versioned transaction-cost schedules.
+#
+# IMPORTANT: These rates are a *configurable model* of Indian equity-delivery charges based on
+# publicly documented rules as understood at the time of writing. Statutory charges change and
+# depend on transaction type, instrument and date. Verify every value against current NSE/BSE
+# circulars, SEBI notifications and the Indian Stamp Act before relying on them. Copy this file
+# to `trading_costs.yaml` to override.
+#
+# Rates are fractions of traded value unless stated (0.001 = 0.1%).
+# The engine picks the version whose [effective_from, effective_to] contains the trade date.
+
+schedules:
+  in_equity_delivery:
+    description: "Indian cash-market equity delivery trades (NSE), discount-broker style (zero delivery brokerage)."
+    currency: INR
+    versions:
+      - version: in-eq-delivery-2020-07
+        effective_from: 2020-07-01
+        effective_to: 2024-09-30
+        brokerage: {pct: 0.0, flat_per_order: 0.0, max_per_order: null}
+        stt: {buy: 0.001, sell: 0.001}           # Securities Transaction Tax, delivery
+        stamp_duty: {buy: 0.00015, sell: 0.0}    # Stamp duty on buy side (from 1 Jul 2020)
+        exchange_txn: 0.0000325                  # NSE transaction charge (pre Oct-2024 slab, illustrative)
+        sebi_fee: 0.000001                       # INR 10 per crore
+        gst_rate: 0.18                           # on brokerage + exchange txn + SEBI fee
+        dp_charge_per_sell_order: 0.0            # depository charge; broker specific, set if needed
+      - version: in-eq-delivery-2024-10
+        effective_from: 2024-10-01
+        effective_to: null
+        brokerage: {pct: 0.0, flat_per_order: 0.0, max_per_order: null}
+        stt: {buy: 0.001, sell: 0.001}
+        stamp_duty: {buy: 0.00015, sell: 0.0}
+        exchange_txn: 0.0000297                  # NSE uniform transaction charge from 1 Oct 2024
+        sebi_fee: 0.000001
+        gst_rate: 0.18
+        dp_charge_per_sell_order: 0.0
+  in_equity_delivery_full_service:
+    description: "Same statutory charges with 0.3% full-service brokerage (illustrative)."
+    currency: INR
+    versions:
+      - version: in-eq-delivery-fs-2024-10
+        effective_from: 2000-01-01
+        effective_to: null
+        brokerage: {pct: 0.003, flat_per_order: 0.0, max_per_order: null}
+        stt: {buy: 0.001, sell: 0.001}
+        stamp_duty: {buy: 0.00015, sell: 0.0}
+        exchange_txn: 0.0000297
+        sebi_fee: 0.000001
+        gst_rate: 0.18
+        dp_charge_per_sell_order: 15.93
+  flat_bps:
+    description: "Generic flat cost in basis points per side (for synthetic or non-Indian experiments)."
+    currency: ANY
+    versions:
+      - version: flat-10bps
+        effective_from: 1900-01-01
+        effective_to: null
+        brokerage: {pct: 0.001, flat_per_order: 0.0, max_per_order: null}
+        stt: {buy: 0.0, sell: 0.0}
+        stamp_duty: {buy: 0.0, sell: 0.0}
+        exchange_txn: 0.0
+        sebi_fee: 0.0
+        gst_rate: 0.0
+        dp_charge_per_sell_order: 0.0
+  zero_cost:
+    description: "No costs. Only for ablation studies; never use for reported results."
+    currency: ANY
+    versions:
+      - version: zero
+        effective_from: 1900-01-01
+        effective_to: null
+        brokerage: {pct: 0.0, flat_per_order: 0.0, max_per_order: null}
+        stt: {buy: 0.0, sell: 0.0}
+        stamp_duty: {buy: 0.0, sell: 0.0}
+        exchange_txn: 0.0
+        sebi_fee: 0.0
+        gst_rate: 0.0
+        dp_charge_per_sell_order: 0.0
+
+slippage_bps_default: 5

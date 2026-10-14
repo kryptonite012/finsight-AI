@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+
+# Local data, secrets and artifacts (never commit)
+.env
+.env.*
+!.env.example
+backend/data/
+ml/artifacts/*
+!ml/artifacts/README.md
+ml/model_cache/
+configs/trading_costs.yaml
+configs/data_sources.yaml
+configs/application.yaml
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
