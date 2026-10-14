@@ -21,10 +21,11 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-fade-in" />
         <DialogPrimitive.Content
           className={cn(
-            "fixed z-50 flex flex-col border bg-card shadow-2xl focus:outline-none data-[state=open]:animate-fade-in",
+            "fixed z-50 flex flex-col border bg-card shadow-2xl focus:outline-none",
             side
-              ? "inset-y-0 right-0 h-full w-full max-w-2xl rounded-none border-l"
-              : cn("left-1/2 top-1/2 max-h-[90vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg", wide ? "max-w-4xl" : "max-w-lg"),
+              ? "inset-y-0 right-0 h-full w-full max-w-2xl rounded-none border-l data-[state=open]:animate-fade-in"
+              : cn("left-1/2 top-1/2 max-h-[90vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg data-[state=open]:animate-dialog-in",
+                wide ? "max-w-4xl" : "max-w-lg"),
           )}
         >
           <div className="flex items-start justify-between gap-4 border-b px-5 py-4">

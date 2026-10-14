@@ -33,9 +33,11 @@ export default {
       },
       keyframes: {
         "fade-in": { from: { opacity: 0, transform: "translateY(4px)" }, to: { opacity: 1, transform: "none" } },
+        // centred dialogs are positioned with translate(-50%, -50%); the animation must keep that transform
+        "dialog-in": { from: { opacity: 0, transform: "translate(-50%, -48%)" }, to: { opacity: 1, transform: "translate(-50%, -50%)" } },
         shimmer: { "100%": { transform: "translateX(100%)" } },
       },
-      animation: { "fade-in": "fade-in .25s ease-out both" },
+      animation: { "fade-in": "fade-in .25s ease-out both", "dialog-in": "dialog-in .2s ease-out both" },
     },
   },
   plugins: [],

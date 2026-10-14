@@ -164,8 +164,10 @@ def system_status(db: DB, _: CurrentUser) -> dict:
             "real_data_loaded": real_last is not None, "real_last_date": real_last.isoformat() if real_last else None,
             "demo_mode": get_settings().demo_mode, "sentiment_model": sentiment_status(), "rl": {"available": ok, "status": why},
             "external_requirements": {
-                "Real market prices": "yfinance (network) or Alpha Vantage (API key)",
-                "Live news": "RSS (network), NewsAPI/Reddit (API keys)",
+                "Listed companies (NSE + BSE)": "exchange master lists (network, or admin upload of the official files)",
+                "Official end-of-day prices": "NSE/BSE bhavcopies (network, or admin upload)",
+                "Intraday quotes & charts": "Yahoo Finance chart API (network; unofficial, may be delayed)",
+                "Company & market news": "Google News RSS + publisher RSS feeds (network), NewsAPI/Reddit (API keys)",
                 "FinBERT sentiment": "transformers + torch + model weights (network once, or pre-cached)",
                 "Regulatory evidence": "SEC EDGAR (User-Agent) or authorised NSE/BSE/SEBI dataset uploads",
                 "Works offline": "demo data, cleaning, credibility baseline, portfolios, backtests, RL training (CPU), reports, support desk"}}
@@ -304,7 +306,11 @@ class AlertIn(BaseModel):
 
 
 def alert_out(r: AlertRule) -> dict:
-    return {"id": r.id, "name": r.name, "alert_type": r.alert_type, "symbol_id": r.symbol_id, "portfolio_id": r.portfolio_id, "threshold": r.threshold,
+    from sqlalchemy.orm import object_session
+
+    sess = object_session(r)
+    sym = sess.get(Symbol, r.symbol_id) if sess is not None and r.symbol_id else None
+    return {"id": r.id, "name": r.name, "alert_type": r.alert_type, "symbol_id": r.symbol_id, "ticker": sym.ticker if sym else None, "portfolio_id": r.portfolio_id, "threshold": r.threshold,
             "channels": r.channels, "enabled": r.enabled, "cooldown_minutes": r.cooldown_minutes,
             "last_triggered_at": r.last_triggered_at.isoformat() if r.last_triggered_at else None, "created_at": r.created_at.isoformat()}
 

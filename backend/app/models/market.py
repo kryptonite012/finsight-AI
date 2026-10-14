@@ -25,6 +25,41 @@ class Symbol(IdMixin, TimestampMixin, Base):
     market_cap_bucket: Mapped[str] = mapped_column(String(20), default="unknown")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Exchange master data (populated by the NSE/BSE universe sync; empty for demo/user symbols)
+    isin: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
+    bse_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    series: Mapped[str] = mapped_column(String(10), default="")
+    listed_on: Mapped[list] = mapped_column(default=list)  # e.g. ["NSE", "BSE"]
+    news_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    history_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class LiveQuote(IdMixin, Base):
+    """Latest known quote per symbol (one row per symbol), refreshed from intraday or end-of-day sources.
+
+    ``as_of`` is the exchange timestamp of the price, ``retrieved_at`` when this system fetched it.
+    ``kind`` is ``delayed`` (intraday, unofficial, typically delayed) or ``eod`` (official bhavcopy close).
+    """
+
+    __tablename__ = "live_quotes"
+    __table_args__ = (Index("ix_live_quotes_change_pct", "change_pct"),)
+
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id", ondelete="CASCADE"), unique=True)
+    price: Mapped[float] = mapped_column(Float)
+    open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    prev_close: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volume: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_traded: Mapped[float | None] = mapped_column(Float, nullable=True)
+    week52_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    week52_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    as_of: Mapped[datetime] = mapped_column(UTCDateTime())
+    retrieved_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    source: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(10), default="delayed")  # delayed | eod
 
 
 class MarketPrice(IdMixin, Base):

@@ -31,6 +31,8 @@ risk controls and costs available at decision time.
 
 | Area | What works |
 |---|---|
+| **Live Indian market** | every NSE (main board + SME) and BSE equity (~5,000, merged by ISIN), official end-of-day prices from the exchange bhavcopies, live (possibly delayed) intraday quotes and charts, 19 NIFTY/SENSEX/sectoral indices with a ticker strip, market status, breadth, sector heat-map, top movers, an all-stocks screener, a page per company with key statistics and company news. See [docs/LIVE_MARKET.md](docs/LIVE_MARKET.md) |
+| **Paper trading at live prices** | market, LIMIT and stop-loss orders, automatic fills of resting orders by the worker, cancel, real Indian charges, live P&L; intraday price alerts |
 | **Ingestion** | provider registry (demo, yfinance, Alpha Vantage, RSS, NewsAPI, Reddit API, SEC EDGAR; NSE/BSE/SEBI via authorised uploads), retries with backoff, circuit breaker, health, freshness, logs, manual/scheduled polling, historical import, first-seen provenance |
 | **Data Quality Center** | CSV drag-and-drop, column mapping, configurable rules, raw/validated/cleaned copies, bad tick vs genuine move, missing sessions (never fabricated), OHLC repair, corporate-action adjustment, duplicates and near-duplicates, audit trail (flagged vs corrected), charts, downloads, history |
 | **Credibility** | claim extraction, entity linking, point-in-time evidence retrieval, stance rules, separate classifier (heuristic baseline or calibrated logistic regression with linear SHAP), explicit statuses and uncertainty, analyst feedback with a review queue |
@@ -218,7 +220,12 @@ formula-injection protection, SSRF guard, secret redaction and audit logs. Detai
 * The credibility model in the demo is trained on synthetic labels. Real-world performance is unmeasured until a
   reviewed financial misinformation dataset exists.
 * Stance detection is rule-based (an NLI hook exists but no NLI model is configured).
-* Paper-portfolio fills use the latest stored daily close plus slippage: end-of-day, not live quotes.
+* Live-market paths (exchange files, Yahoo chart API, Google News RSS) are verified with parsers on fixtures in the
+  published formats and mocked HTTP; the development sandbox cannot reach those hosts. Verify on first deployment
+  (Data Sources → Test connection) and use the upload fallback if the exchanges block your host.
+* Intraday quotes come from an unofficial source and may be delayed; for a paid product use licensed data
+  (see the monetisation checklist in [docs/LIVE_MARKET.md](docs/LIVE_MARKET.md)).
+* The market session clock needs the NSE holiday list loaded into `market_holidays` each year.
 * Cost schedules model statutory charges as understood at the time of writing; verify them before reuse.
 * Email delivery (alerts, password reset) is not configured, and the UI shows it as skipped.
 * Docker images are defined but were not built in the development sandbox (no Docker daemon).
@@ -237,8 +244,8 @@ models: [docs/MODEL_CARD.md](docs/MODEL_CARD.md); verification status: [docs/VER
 
 ## 17. Future extensions
 
-Historical index membership; authorised NSE/BSE announcement feed; NLI-based stance model; a reviewed Indian
-financial-misinformation dataset; email/webhook alert delivery; intraday data with matching cost models; MLflow
+Historical index membership; authorised NSE/BSE announcement feed; licensed real-time data feed; NLI-based stance model;
+a reviewed Indian financial-misinformation dataset; email/webhook alert delivery; intraday (MIS) cost models; MLflow
 export; hyper-parameter search with full trial accounting; multi-language news.
 
 ## License

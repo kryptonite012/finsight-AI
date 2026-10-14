@@ -12,6 +12,8 @@ import { Badge, EmptyState, ErrorState, LoadingBlock } from "@/components/ui/fee
 import { Dialog, Switch } from "@/components/ui/overlay";
 import { PageHeader } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
+import { SymbolPicker } from "@/components/market/SymbolPicker";
+import { useSymbol } from "@/lib/market";
 
 const TYPES: Record<string, { label: string; symbol?: boolean; threshold?: string; portfolio?: boolean }> = {
   price_above: { label: "Price crosses above", symbol: true, threshold: "Price level" },
@@ -31,7 +33,7 @@ const blank = { id: null as number | null, name: "", alert_type: "price_above", 
 export default function AlertsPage() {
   const [sp] = useSearchParams();
   const q = useQuery({ queryKey: ["alerts"], queryFn: () => api("/alerts") });
-  const syms = useQuery({ queryKey: ["market", "symbols-equity"], queryFn: () => api("/market/symbols", { query: { page_size: 200, asset_type: "equity" } }) });
+
   const pfs = useQuery({ queryKey: ["portfolios"], queryFn: () => api("/portfolios") });
   const [form, setForm] = useState<any>(null);
   useEffect(() => { if (sp.get("symbol")) setForm({ ...blank, symbol_id: Number(sp.get("symbol")), name: "Price alert" }); }, [sp]);
@@ -46,7 +48,7 @@ export default function AlertsPage() {
   const ack = useAction((id: number) => api(`/alerts/events/${id}/ack`, { method: "POST" }), { invalidate: [["alerts"]] });
   if (q.isLoading) return <LoadingBlock rows={8} />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  const symName = (id: number) => syms.data?.items?.find((s: any) => s.id === id)?.ticker ?? `#${id}`;
+  const formSym = useSymbol(form.symbol_id ? Number(form.symbol_id) : null);
   const t = form ? TYPES[form.alert_type] : null;
   return (
     <div className="space-y-4">
@@ -57,7 +59,7 @@ export default function AlertsPage() {
         <DataTable rows={q.data.rules} rowKey={(r: any) => r.id} empty={<EmptyState icon={<BellRing />} title="No alert rules" action={<Button size="sm" onClick={() => setForm({ ...blank })}>Create alert</Button>} />}
           columns={[
             { key: "n", header: "Name", cell: (r: any) => <span className="text-sm font-medium">{r.name}</span> },
-            { key: "t", header: "Condition", cell: (r: any) => <span className="text-xs">{TYPES[r.alert_type]?.label ?? r.alert_type}{r.symbol_id ? ` · ${symName(r.symbol_id)}` : ""}{r.threshold != null ? ` · ${r.threshold}` : ""}</span> },
+            { key: "t", header: "Condition", cell: (r: any) => <span className="text-xs">{TYPES[r.alert_type]?.label ?? r.alert_type}{r.symbol_id ? ` · ${r.ticker ?? `#${r.symbol_id}`}` : ""}{r.threshold != null ? ` · ${r.threshold}` : ""}</span> },
             { key: "c", header: "Channels", cell: (r: any) => r.channels.map((c: string) => <Badge key={c} className="mr-1">{c}</Badge>) },
             { key: "l", header: "Last triggered", cell: (r: any) => <span className="text-xs">{r.last_triggered_at ? date(r.last_triggered_at, true) : "never"}</span> },
             { key: "e", header: "Enabled", cell: (r: any) => <Switch checked={r.enabled} onCheckedChange={() => toggle.mutate(r)} label="" id={`al-${r.id}`} /> },
@@ -85,8 +87,8 @@ export default function AlertsPage() {
             <Field label="Name" htmlFor="an"><Input id="an" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Type" htmlFor="at"><Select id="at" value={form.alert_type} onChange={(e) => setForm({ ...form, alert_type: e.target.value })}>
               {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field>
-            {t?.symbol && <Field label="Symbol" htmlFor="as"><Select id="as" value={form.symbol_id} onChange={(e) => setForm({ ...form, symbol_id: Number(e.target.value) })}>
-              <option value="">Select…</option>{syms.data?.items?.map((s: any) => <option key={s.id} value={s.id}>{s.ticker} — {s.name}</option>)}</Select></Field>}
+            {t?.symbol && <Field label="Symbol" htmlFor="as" hint="Price alerts on listed stocks use live quotes during market hours (fires at most once per session).">
+              <SymbolPicker id="as" value={formSym.data ?? null} onChange={(s) => setForm({ ...form, symbol_id: s.id })} /></Field>}
             {t?.portfolio && <Field label="Portfolio" htmlFor="ap"><Select id="ap" value={form.portfolio_id} onChange={(e) => setForm({ ...form, portfolio_id: Number(e.target.value) })}>
               <option value="">Select…</option>{pfs.data?.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
             {t?.threshold && <Field label={t.threshold} htmlFor="ath"><Input id="ath" type="number" step="any" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} /></Field>}

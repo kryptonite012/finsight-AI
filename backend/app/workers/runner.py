@@ -24,9 +24,11 @@ from app.db.session import session_scope
 from app.models import DataSource, Job
 from app.services.alerts import evaluate_all
 from app.workers.handlers import HANDLERS, JobCancelled, audit_job
+from app.workers.live_market import live_market_tick
 from app.workers.queue import JobContext, claim_next, enqueue, finish, recover_stale_jobs
 
 log = logging.getLogger("finsight.worker")
+QUIET_JOBS = {"company_news", "market_news"}  # frequent background refreshes: only failures are audited
 _stop = threading.Event()
 
 
@@ -44,7 +46,8 @@ def run_job(job_id: int) -> None:
         log.info("job %s (%s) started", job_id, job_type)
         result = handler(ctx)
         finish(job_id, "succeeded", result=result)
-        audit_job(job_type, job_id, user_id, "succeeded", {"seconds": round(time.time() - t0, 2)})
+        if job_type not in QUIET_JOBS:
+            audit_job(job_type, job_id, user_id, "succeeded", {"seconds": round(time.time() - t0, 2)})
         log.info("job %s succeeded in %.1fs", job_id, time.time() - t0)
     except JobCancelled:
         finish(job_id, "cancelled", error="Cancelled by user")
@@ -91,6 +94,11 @@ def _scheduler() -> None:
                                     resource_ref=f"source:{ds.key}")
         except Exception:
             log.exception("scheduler iteration failed")
+        if s.live_market_scheduler:
+            try:
+                live_market_tick()
+            except Exception:
+                log.exception("live market tick failed")
         _stop.wait(15)
 
 

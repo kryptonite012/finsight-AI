@@ -19,6 +19,8 @@ os.environ.update({
     "RATE_LIMIT_LOGIN_PER_MINUTE": "1000",
     "LOG_LEVEL": "WARNING",
     "REDIS_URL": "",
+    "LIVE_QUOTES_ENABLED": "false",
+    "LIVE_MARKET_SCHEDULER": "false",
 })
 
 import pytest  # noqa: E402

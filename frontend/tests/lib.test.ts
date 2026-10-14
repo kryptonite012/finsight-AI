@@ -68,3 +68,25 @@ describe("api client", () => {
     expect(click).toHaveBeenCalled();
   });
 });
+
+describe("market helpers", () => {
+  it("formats signed changes and percentages", async () => {
+    const m = await import("@/lib/market");
+    expect(m.signedPct(0.0123)).toBe("+1.23%");
+    expect(m.signedPct(-0.005)).toBe("-0.50%");
+    expect(m.signedPct(null)).toBe("—");
+    expect(m.changeTone(0.01)).toBe("text-positive");
+    expect(m.changeTone(-0.01)).toBe("text-negative");
+    expect(m.changeTone(0)).toBe("text-muted-foreground");
+    expect(m.compactNum(2_50_00_000)).toBe("2.50 Cr");
+    expect(m.compactNum(1_50_000)).toBe("1.50 L");
+  });
+  it("lists NSE first and routes real symbols to the live stock page", async () => {
+    const m = await import("@/lib/market");
+    expect(m.exchangesOf({ listed_on: ["BSE", "NSE"], exchange: "NSE" })).toEqual(["NSE", "BSE"]);
+    expect(m.exchangesOf({ listed_on: [], exchange: "BSE" })).toEqual(["BSE"]);
+    expect(m.symbolHref({ id: 7, is_demo: false, exchange: "NSE" })).toBe("/app/stocks/7");
+    expect(m.symbolHref({ id: 7, is_demo: true, exchange: "DEMO" })).toBe("/app/market?symbol=7");
+    expect(m.symbolHref({ symbol_id: 9, exchange: "USER-3" })).toBe("/app/market?symbol=9");
+  });
+});

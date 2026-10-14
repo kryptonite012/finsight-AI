@@ -12,6 +12,7 @@ import { Badge, ErrorState, LoadingBlock, Notice, StatusBadge } from "@/componen
 import { Dialog } from "@/components/ui/overlay";
 import { KV, PageHeader } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
+import { LiveMarketAdmin } from "./LiveMarketAdmin";
 
 function Logs({ k }: { k: string }) {
   const q = useQuery({ queryKey: ["sources", k, "logs"], queryFn: () => api(`/data-sources/${k}/logs`, { query: { limit: 100 } }) });
@@ -54,6 +55,7 @@ export default function DataSourcesPage() {
           {canAdmin && <Button variant="secondary" onClick={() => setImportOpen(true)}><CloudDownload /> Historical import</Button>}
           <Button variant="secondary" onClick={() => loadDemo.mutate()} loading={loadDemo.isPending} disabled={sys.data?.demo_data_loaded && !canAdmin}><FlaskConical /> {sys.data?.demo_data_loaded ? "Reload demo data" : "Load demo data"}</Button>
         </>} />
+      {user?.role === "admin" && <LiveMarketAdmin />}
       {sys.data && (
         <Card><CardHeader title="What needs external services" icon={<PlugZap />} /><CardBody>
           <KV items={Object.entries(sys.data.external_requirements) as any} />

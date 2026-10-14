@@ -1,7 +1,7 @@
 import {
   Activity, AlertTriangle, Bell, BookOpenCheck, Bot, BrainCircuit, CandlestickChart, ChevronsLeft, ChevronsRight, Cpu, Database, FileText,
   FlaskConical, Gauge, LayoutDashboard, LifeBuoy, LogOut, Menu as MenuIcon, Monitor, Moon, Newspaper, Radio, ScrollText, Search, Settings,
-  ShieldCheck, Star, Sun, TestTubeDiagonal, Users, Wallet, X,
+  Layers, ShieldCheck, Star, Sun, TestTubeDiagonal, TrendingUp, Users, Wallet, X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -13,6 +13,8 @@ import { DateRangeContext, useActiveJobs, useNotifications, useSystemStatus, typ
 import { useTheme } from "@/lib/theme";
 import { ago, date } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { exchangesOf, symbolHref } from "@/lib/market";
+import { TickerStrip } from "@/components/market/widgets";
 import { Button } from "@/components/ui/button";
 import { Badge, DemoBadge, Progress } from "@/components/ui/feedback";
 import { Dialog, Menu, Popover, Tip } from "@/components/ui/overlay";
@@ -20,6 +22,8 @@ import { Input, Select } from "@/components/ui/form";
 
 const NAV: { group: string; items: { to: string; label: string; icon: ReactNode; admin?: boolean }[] }[] = [
   { group: "Workspace", items: [
+    { to: "/app/markets", label: "Markets", icon: <TrendingUp /> },
+    { to: "/app/stocks", label: "All Stocks", icon: <Layers /> },
     { to: "/app", label: "Overview", icon: <LayoutDashboard /> },
     { to: "/app/market", label: "Market Explorer", icon: <CandlestickChart /> },
     { to: "/app/watchlist", label: "Watchlist", icon: <Star /> },
@@ -116,10 +120,10 @@ function SymbolSearch() {
     queryFn: () => api("/market/symbols", { query: { q, page_size: 12 } }),
     enabled: open,
   });
-  const go = (id: number) => {
+  const go = (s: any) => {
     setOpen(false);
     setQ("");
-    nav(`/app/market?symbol=${id}`);
+    nav(symbolHref(s));
   };
   return (
     <>
@@ -127,24 +131,24 @@ function SymbolSearch() {
         className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border bg-background/50 px-3 text-sm text-muted-foreground transition-colors hover:border-primary/40"
         aria-label="Search symbols">
         <Search className="size-4" />
-        <span className="flex-1 truncate text-left">Search symbols…</span>
+        <span className="flex-1 truncate text-left">Search stocks, indices…</span>
         <kbd className="hidden rounded border bg-muted px-1.5 text-[10px] sm:inline">Ctrl K</kbd>
       </button>
-      <Dialog open={open} onOpenChange={setOpen} title="Search symbols" description="Ticker or company name. Demo symbols are fictional.">
-        <Input autoFocus placeholder="e.g. AARAV, Bank, RELIANCE" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Symbol query"
-          onKeyDown={(e) => { if (e.key === "Enter" && data?.items?.[0]) go(data.items[0].id); }} />
+      <Dialog open={open} onOpenChange={setOpen} title="Search stocks & indices" description="Any NSE or BSE company by name, ticker, or index. Demo symbols are fictional.">
+        <Input autoFocus placeholder="e.g. Reliance, TCS, HDFC Bank, NIFTY" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Symbol query"
+          onKeyDown={(e) => { if (e.key === "Enter" && data?.items?.[0]) go(data.items[0]); }} />
         <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">
           {isFetching && !data && <li className="text-sm text-muted-foreground">Searching…</li>}
           {data?.items?.map((s: any) => (
             <li key={s.id}>
-              <button type="button" onClick={() => go(s.id)} className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-muted">
+              <button type="button" onClick={() => go(s)} className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-muted">
                 <span className="min-w-0">
                   <span className="num font-semibold">{s.ticker}</span>
                   <span className="ml-2 truncate text-sm text-muted-foreground">{s.name}</span>
                 </span>
                 <span className="flex shrink-0 gap-1">
                   {s.asset_type === "index" && <Badge>index</Badge>}
-                  {s.is_demo ? <Badge tone="demo">demo</Badge> : <Badge tone="info">{s.exchange}</Badge>}
+                  {s.is_demo ? <Badge tone="demo">demo</Badge> : <Badge tone="info">{exchangesOf(s).join(" · ")}</Badge>}
                 </span>
               </button>
             </li>
@@ -264,9 +268,9 @@ function StreamIndicator() {
 function FreshnessIndicator() {
   const { data } = useSystemStatus();
   if (!data) return null;
-  const text = data.real_data_loaded ? `Real EOD to ${date(data.real_last_date)}` : data.demo_data_loaded ? `Demo data to ${date(data.demo_last_date)}` : "No market data";
+  const text = data.real_data_loaded ? `Official close to ${date(data.real_last_date)}` : data.demo_data_loaded ? `Demo data to ${date(data.demo_last_date)}` : "No market data";
   return (
-    <Tip content="Freshness of the latest stored daily bar. Prices are end-of-day (or synthetic in demo mode), never real-time.">
+    <Tip content="Latest stored daily bar. Intraday quotes on stock pages are refreshed live (unofficial source, may be delayed); official closes come from the NSE/BSE bhavcopies.">
       <span className="hidden items-center gap-1.5 text-xs text-muted-foreground xl:inline-flex"><Activity className="size-3.5" />{text}</span>
     </Tip>
   );
@@ -364,6 +368,7 @@ export function AppShell() {
                 { label: "Sign out", icon: <LogOut />, danger: true, onSelect: async () => { await logout(); nav("/login"); } },
               ]} />
           </header>
+          <TickerStrip />
           {showDemo && (
             <div className="flex items-center justify-center gap-2 border-b border-demo/30 bg-demo/5 px-4 py-1.5 text-center text-[11px] text-demo">
               <FlaskConical className="size-3.5 shrink-0" />

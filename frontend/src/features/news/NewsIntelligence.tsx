@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download, Filter, Newspaper, RotateCcw, Search } from "lucide-react";
+import { Download, Filter, Newspaper, RotateCcw, Search, X } from "lucide-react";
 import { api, download, errorMessage } from "@/lib/api";
 import { date, titleCase } from "@/lib/format";
 import { toast } from "sonner";
@@ -13,6 +13,8 @@ import { Dialog } from "@/components/ui/overlay";
 import { PageHeader } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
 import { ArticleDetail } from "./ArticleDetail";
+import { SymbolPicker } from "@/components/market/SymbolPicker";
+import { useSymbol } from "@/lib/market";
 import type { NewsRow, Paginated } from "@/lib/types";
 
 const FILTER_KEYS = ["q", "symbol_id", "publisher", "date_from", "date_to", "cred_min", "cred_max", "sentiment", "status", "evidence_status", "demo", "duplicates", "saved_only", "sort"];
@@ -38,7 +40,7 @@ export default function NewsIntelligence() {
     setPage(1);
   };
   const articleId = Number(sp.get("article")) || null;
-  const symbols = useQuery({ queryKey: ["market", "symbols-equity"], queryFn: () => api("/market/symbols", { query: { page_size: 200, asset_type: "equity" } }) });
+  const selectedSym = useSymbol(filters.symbol_id ? Number(filters.symbol_id) : null);
   const pubs = useQuery({ queryKey: ["news", "publishers"], queryFn: () => api("/news/publishers") });
   const news = useQuery<Paginated<NewsRow>>({
     queryKey: ["news", "list", filters, page],
@@ -77,10 +79,10 @@ export default function NewsIntelligence() {
                 <Input id="nq" className="pl-8" placeholder="Headline or body text" defaultValue={filters.q ?? ""} onKeyDown={(e) => e.key === "Enter" && setF("q", (e.target as HTMLInputElement).value)} onBlur={(e) => setF("q", e.target.value)} /></div>
             </Field>
             <Field label="Company / ticker" htmlFor="nsym">
-              <Select id="nsym" value={filters.symbol_id ?? ""} onChange={(e) => setF("symbol_id", e.target.value)}>
-                <option value="">All companies</option>
-                {symbols.data?.items?.map((s: any) => <option key={s.id} value={s.id}>{s.ticker}</option>)}
-              </Select>
+              <div className="flex gap-1">
+                <SymbolPicker id="nsym" className="flex-1" value={selectedSym.data ?? null} onChange={(s) => setF("symbol_id", String(s.id))} placeholder="All companies" />
+                {filters.symbol_id && <Button variant="ghost" size="icon" aria-label="Clear company filter" onClick={() => setF("symbol_id", "")}><X /></Button>}
+              </div>
             </Field>
             <Field label="Publisher" htmlFor="npub">
               <Select id="npub" value={filters.publisher ?? ""} onChange={(e) => setF("publisher", e.target.value)}>

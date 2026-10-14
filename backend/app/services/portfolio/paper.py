@@ -1,8 +1,16 @@
 """Paper (simulated) portfolio accounting. Orders are SIMULATED and never sent to any broker.
 
-Fill model: market orders fill at the latest *already available* daily close for the symbol (never a price
-from the future) adjusted by slippage; the price basis and its date are stored on every trade. With delayed
-or end-of-day data the fill price can differ from what a real order would get today — this is disclosed.
+Fill model:
+  * Reference price = the most recent price *already observed* by the system (never a price from the future):
+    the latest intraday quote when it is newer than the last stored daily close, otherwise that close.
+    Demo portfolios always use synthetic closes. The price basis (source, timestamp) is stored on every trade.
+  * MARKET orders fill immediately at the reference price adjusted by slippage.
+  * LIMIT orders fill when the reference price reaches the limit (BUY at or below, SELL at or above); the fill
+    price never crosses the limit. Non-marketable limits rest as ``open`` until filled or cancelled.
+  * SL (stop-loss market) orders trigger when the price crosses the trigger (SELL at or below, BUY at or above)
+    and then fill like a market order.
+  * Resting orders are only evaluated against quotes observed *after* the order was placed.
+Quotes may be delayed, so simulated fills can differ from what a real order would get — this is disclosed.
 """
 
 from __future__ import annotations
@@ -16,7 +24,16 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.db.base import utcnow
-from app.models import Holding, MarketPrice, Portfolio, PortfolioValuation, SimulatedOrder, Symbol, Trade
+from app.models import (
+    Holding,
+    LiveQuote,
+    MarketPrice,
+    Portfolio,
+    PortfolioValuation,
+    SimulatedOrder,
+    Symbol,
+    Trade,
+)
 from app.services.portfolio.costs import compute_charges
 
 SLIPPAGE_BPS = 5.0
@@ -27,15 +44,32 @@ class OrderRejected(AppError):
     code = "order_rejected"
 
 
-def latest_price(db: Session, symbol: Symbol, as_of: date | None = None) -> tuple[float, date, str] | None:
+def latest_price(db: Session, symbol: Symbol, as_of: date | None = None, *, with_time: bool = False) -> Any:
+    """(price, date, basis[, observed_at]) of the latest price already observed, or None.
+
+    With ``as_of`` (backtests / historical valuation) only stored daily closes up to that date are used.
+    """
     q = select(MarketPrice).where(MarketPrice.symbol_id == symbol.id, MarketPrice.close.is_not(None))
     if as_of:
         q = q.where(MarketPrice.trade_date <= as_of)
     mp = db.scalar(q.order_by(MarketPrice.trade_date.desc()).limit(1))
-    if mp is None or mp.close is None:
+    out: tuple[float, date, str, datetime | None] | None = None
+    if mp is not None and mp.close is not None:
+        basis = "synthetic DEMO close" if mp.is_demo else f"end-of-day close from {mp.provider}"
+        out = (float(mp.close), mp.trade_date, basis, None)
+    if as_of is None and not symbol.is_demo:
+        lq = db.scalar(select(LiveQuote).where(LiveQuote.symbol_id == symbol.id))
+        if lq is not None:
+            from app.services.market_data.session import IST
+
+            qd = lq.as_of.astimezone(IST).date()
+            if out is None or qd >= out[1]:
+                basis = (f"official close ({lq.source})" if lq.kind == "eod" else
+                         f"intraday quote at {lq.as_of.astimezone(IST).strftime('%H:%M')} IST ({lq.source}, may be delayed)")
+                out = (float(lq.price), qd, basis, lq.as_of)
+    if out is None:
         return None
-    basis = "synthetic DEMO close" if mp.is_demo else f"end-of-day close from {mp.provider} (delayed)"
-    return float(mp.close), mp.trade_date, basis
+    return out if with_time else out[:3]
 
 
 def _check_symbol(portfolio: Portfolio, symbol: Symbol) -> None:
@@ -49,22 +83,37 @@ def _check_symbol(portfolio: Portfolio, symbol: Symbol) -> None:
         raise OrderRejected("Only equities can be traded (indices are benchmarks)")
 
 
-def place_order(db: Session, portfolio: Portfolio, symbol: Symbol, side: str, quantity: int, *, source: str = "manual", note: str = "") -> SimulatedOrder:
+ORDER_TYPES = ("MARKET", "LIMIT", "SL")
+
+
+def place_order(db: Session, portfolio: Portfolio, symbol: Symbol, side: str, quantity: int, *, source: str = "manual",
+                note: str = "", order_type: str = "MARKET", limit_price: float | None = None,
+                trigger_price: float | None = None) -> SimulatedOrder:
     side = side.upper()
+    order_type = (order_type or "MARKET").upper()
     now = utcnow()
     order = SimulatedOrder(portfolio_id=portfolio.id, symbol_id=symbol.id, side=side, quantity=int(quantity), status="rejected",
-                           decision_at=now, source=source, note=note[:500])
+                           decision_at=now, source=source, note=note[:500], order_type=order_type,
+                           limit_price=limit_price if order_type == "LIMIT" else None,
+                           trigger_price=trigger_price if order_type == "SL" else None)
     db.add(order)
 
     def reject(reason: str) -> SimulatedOrder:
         order.reject_reason = reason
+        order.closed_at = now
         db.flush()
         return order
 
     if side not in ("BUY", "SELL"):
         return reject("side must be BUY or SELL")
+    if order_type not in ORDER_TYPES:
+        return reject(f"order type must be one of {', '.join(ORDER_TYPES)}")
     if quantity <= 0 or quantity != int(quantity):
         return reject("quantity must be a positive whole number of shares")
+    if order_type == "LIMIT" and not (limit_price and limit_price > 0):
+        return reject("a LIMIT order needs a positive limit price")
+    if order_type == "SL" and not (trigger_price and trigger_price > 0):
+        return reject("a stop-loss order needs a positive trigger price")
     try:
         _check_symbol(portfolio, symbol)
     except OrderRejected as e:
@@ -73,9 +122,43 @@ def place_order(db: Session, portfolio: Portfolio, symbol: Symbol, side: str, qu
     if px is None:
         return reject("no available price for this symbol")
     ref, pdate, basis = px
+    if side == "SELL":
+        holding = db.scalar(select(Holding).where(Holding.portfolio_id == portfolio.id, Holding.symbol_id == symbol.id))
+        if holding is None or holding.quantity < quantity:
+            return reject(f"cannot sell {quantity}; holding {holding.quantity if holding else 0} (short selling is disabled)")
+    if order_type != "MARKET" and not _triggered(order, ref):
+        order.status = "open"
+        order.price_date = pdate
+        db.flush()
+        return order
+    return _execute(db, portfolio, symbol, order, ref, pdate, basis)
+
+
+def _triggered(order: SimulatedOrder, price: float) -> bool:
+    if order.order_type == "LIMIT":
+        return price <= order.limit_price if order.side == "BUY" else price >= order.limit_price  # type: ignore[operator]
+    if order.order_type == "SL":
+        return price >= order.trigger_price if order.side == "BUY" else price <= order.trigger_price  # type: ignore[operator]
+    return True
+
+
+def _execute(db: Session, portfolio: Portfolio, symbol: Symbol, order: SimulatedOrder, ref: float, pdate: date,
+             basis: str) -> SimulatedOrder:
+    now = utcnow()
+    side, quantity = order.side, order.quantity
     order.price_date = pdate
+
+    def reject(reason: str) -> SimulatedOrder:
+        order.status = "rejected"
+        order.reject_reason = reason
+        order.closed_at = now
+        db.flush()
+        return order
+
     holding = db.scalar(select(Holding).where(Holding.portfolio_id == portfolio.id, Holding.symbol_id == symbol.id))
     exec_px = ref * (1 + SLIPPAGE_BPS / 1e4) if side == "BUY" else ref * (1 - SLIPPAGE_BPS / 1e4)
+    if order.order_type == "LIMIT" and order.limit_price:
+        exec_px = min(exec_px, order.limit_price) if side == "BUY" else max(exec_px, order.limit_price)
     gross = exec_px * quantity
     ch = compute_charges(side, gross, pdate, portfolio.cost_schedule)
     realized = 0.0
@@ -110,9 +193,12 @@ def place_order(db: Session, portfolio: Portfolio, symbol: Symbol, side: str, qu
         cash_flow = proceeds
     portfolio.total_costs += ch.total
     order.status = "filled"
+    order.closed_at = now
     db.flush()
+    kind = (f"LIMIT {order.limit_price:g} · " if order.order_type == "LIMIT" else
+            f"SL trigger {order.trigger_price:g} · " if order.order_type == "SL" else "")
     db.add(Trade(portfolio_id=portfolio.id, order_id=order.id, symbol_id=symbol.id, side=side, quantity=quantity, price=round(exec_px, 4),
-                 reference_price=ref, price_basis=f"{basis} of {pdate.isoformat()} + {SLIPPAGE_BPS:g} bps slippage",
+                 reference_price=ref, price_basis=f"{kind}{basis} of {pdate.isoformat()} + {SLIPPAGE_BPS:g} bps slippage"[:160],
                  gross_value=round(gross, 2), charges=ch.as_dict(), total_charges=ch.total, net_cash_flow=round(cash_flow, 2),
                  realized_pnl=round(realized, 2), cost_schedule_version=ch.schedule_version, executed_at=now))
     if portfolio.cash < -1e-6:
@@ -120,6 +206,37 @@ def place_order(db: Session, portfolio: Portfolio, symbol: Symbol, side: str, qu
     db.flush()
     snapshot(db, portfolio, note=f"{side} {quantity} {symbol.ticker}")
     return order
+
+
+def cancel_order(db: Session, order: SimulatedOrder) -> SimulatedOrder:
+    if order.status != "open":
+        raise OrderRejected(f"only open orders can be cancelled (this one is {order.status})")
+    order.status = "cancelled"
+    order.closed_at = utcnow()
+    db.flush()
+    return order
+
+
+def evaluate_open_orders(db: Session, portfolio_id: int | None = None) -> int:
+    """Fill resting LIMIT / SL orders whose condition is met by a price observed after the order was placed."""
+    q = select(SimulatedOrder).where(SimulatedOrder.status == "open")
+    if portfolio_id is not None:
+        q = q.where(SimulatedOrder.portfolio_id == portfolio_id)
+    filled = 0
+    for o in db.scalars(q.order_by(SimulatedOrder.id)).all():
+        sym = db.get(Symbol, o.symbol_id)
+        p = db.get(Portfolio, o.portfolio_id)
+        if sym is None or p is None:
+            continue
+        px = latest_price(db, sym, with_time=True)
+        if px is None:
+            continue
+        ref, pdate, basis, observed = px
+        if observed is None or observed <= o.decision_at or not _triggered(o, ref):
+            continue
+        _execute(db, p, sym, o, ref, pdate, basis)
+        filled += o.status == "filled"
+    return filled
 
 
 def _holding_value(db: Session, portfolio: Portfolio) -> float:
