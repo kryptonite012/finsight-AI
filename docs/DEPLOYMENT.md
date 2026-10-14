@@ -113,6 +113,7 @@ For heavier use run the multi-container stack (`docker-compose.yml`: nginx, Post
 | `SEED_DEMO_ON_START` | optional | creates the shared synthetic demo (idempotent; first boot ≈ 15 CPU-seconds, ≈ 330 MB peak) |
 | `REDIS_URL` | optional | shared rate limits across several instances |
 | `PORT` | set by most platforms | default 8000 |
+| `ANDROID_CERT_SHA256` | optional | Android app signing fingerprint(s); serves `/.well-known/assetlinks.json` so the app runs full-screen (docs/APPS.md) |
 
 ## How the public demo is protected
 

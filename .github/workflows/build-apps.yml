@@ -1,0 +1,201 @@
+# Builds the FinSight apps: Windows installer (.exe), macOS disk image (.dmg) and Android app (.apk).
+# Each app opens the live FinSight website, so web updates reach every app without reinstalling.
+#
+# Publish a release:  Actions -> Build apps -> Run workflow (or push a tag such as v1.0.0).
+#   The installers then appear on https://github.com/<owner>/<repo>/releases/latest
+# Site address: repository variable APP_URL (e.g. https://your-site.example), else derived from HF_SPACE.
+# Optional Android signing secrets (keep the same key for every release): ANDROID_KEYSTORE_BASE64,
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. See docs/APPS.md.
+name: Build apps
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["apps/**", ".github/workflows/build-apps.yml"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the installers as a GitHub release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.c.outputs.url }}
+      version: ${{ steps.c.outputs.version }}
+      publish: ${{ steps.c.outputs.publish }}
+    steps:
+      - id: c
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+          EVENT: ${{ github.event_name }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: |
+          set -eu
+          url="${APP_URL:-}"
+          if [ -z "$url" ] && [ -n "${HF_SPACE:-}" ]; then
+            url="https://$(printf '%s' "$HF_SPACE" | tr '[:upper:]' '[:lower:]' | tr '/_.' '---').hf.space"
+          fi
+          publish=false
+          if [ "$EVENT" = "push" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "$PUBLISH_INPUT" = "true" ]; }; then publish=true; fi
+          if [ -z "$url" ]; then
+            if [ "$publish" = "true" ]; then
+              echo "::error::Set the repository variable APP_URL (or HF_SPACE) to your live site before publishing apps."
+              exit 1
+            fi
+            url="https://example.org"   # pull-request test build only
+          fi
+          url="${url%/}/app"
+          case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF#refs/tags/v}" ;; *) version="1.0.${GITHUB_RUN_NUMBER}" ;; esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Apps open **$url** · version $version · publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+
+  desktop:
+    needs: config
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+            file: FinSight-AI-Setup.exe
+          - os: macos-latest
+            script: dist:mac
+            file: FinSight-AI.dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Point the app at the site
+        env:
+          URL: ${{ needs.config.outputs.url }}
+        run: |
+          node -e 'require("fs").writeFileSync("app-config.json", JSON.stringify({ url: process.env.URL }) + "\n")'
+          cat app-config.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm version "${{ needs.config.outputs.version }}" --no-git-tag-version --allow-same-version
+      - name: Build
+        run: npm run ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Check the macOS app signature (ad-hoc)
+        if: runner.os == 'macOS'
+        run: |
+          app=$(find dist -maxdepth 2 -name "FinSight AI.app" | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/FinSight AI"
+      - run: ls -la dist && test -f "dist/${{ matrix.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: apps/desktop/dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  android:
+    needs: config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          ks="$RUNNER_TEMP/finsight.jks"
+          if [ -n "${KS_B64:-}" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$ks"
+            alias="$KEY_ALIAS"; ks_pass="$KS_PASS"; key_pass="${KEY_PASS:-$KS_PASS}"
+            echo "Signed with the release key from repository secrets." >> "$GITHUB_STEP_SUMMARY"
+          else
+            alias=finsight; ks_pass=$(openssl rand -hex 16); key_pass="$ks_pass"
+            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -alias "$alias" -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$ks_pass" -keypass "$key_pass" -dname "CN=FinSight AI test build"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signed with a one-off key. Updates will need an uninstall, and the app shows a small address bar. See docs/APPS.md."
+          fi
+          echo "::add-mask::$ks_pass"
+          echo "::add-mask::$key_pass"
+          {
+            echo "ANDROID_KEYSTORE=$ks"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ks_pass"
+            echo "ANDROID_KEY_ALIAS=$alias"
+            echo "ANDROID_KEY_PASSWORD=$key_pass"
+          } >> "$GITHUB_ENV"
+          fp=$(keytool -list -v -keystore "$ks" -alias "$alias" -storepass "$ks_pass" | sed -n 's/.*SHA256: //p')
+          echo "Signing certificate SHA-256 (set it as the server's ANDROID_CERT_SHA256): \`$fp\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build
+        working-directory: apps/android
+        run: >
+          gradle --no-daemon :app:assembleRelease
+          -PappUrl="${{ needs.config.outputs.url }}"
+          -PversionName="${{ needs.config.outputs.version }}"
+          -PversionCode="${{ github.run_number }}"
+      - name: Verify the APK signature
+        run: |
+          set -eu
+          cp apps/android/app/build/outputs/apk/release/app-release.apk FinSight-AI.apk
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --verbose FinSight-AI.apk | head -5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FinSight-AI.apk
+          path: FinSight-AI.apk
+          if-no-files-found: error
+
+  release:
+    needs: [config, desktop, android]
+    if: needs.config.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.config.outputs.version }}
+          name: FinSight AI ${{ needs.config.outputs.version }}
+          make_latest: "true"
+          files: |
+            out/FinSight-AI-Setup.exe
+            out/FinSight-AI.dmg
+            out/FinSight-AI.apk
+          body: |
+            Install FinSight AI on your device. Every app opens ${{ needs.config.outputs.url }}, so the website's updates appear in the apps automatically.
+
+            | Platform | Download | First launch |
+            |---|---|---|
+            | Windows 10/11 | `FinSight-AI-Setup.exe` | If SmartScreen appears: **More info → Run anyway** (the installer is not code-signed yet) |
+            | macOS (Apple silicon and Intel) | `FinSight-AI.dmg` | Drag to Applications. First open: right-click → **Open**, or System Settings → Privacy & Security → **Open Anyway** |
+            | Android 7+ | `FinSight-AI.apk` | Allow "Install unknown apps" for your browser when asked |
+
+            Research and education only; portfolios and orders are simulated. Not investment advice.

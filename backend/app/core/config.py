@@ -112,6 +112,10 @@ class Settings(BaseSettings):
     # Comma-separated. When set, ONLY these emails become admins on registration (recommended for public
     # deployments, so a stranger cannot claim the first-user admin role).
     admin_emails: str = ""
+    # Android app (apps/android): package name and comma-separated SHA-256 signing-certificate fingerprints.
+    # When set, /.well-known/assetlinks.json lets the app open the site full-screen (no browser address bar).
+    android_package: str = "ai.finsight.app"
+    android_cert_sha256: str = ""
 
     @field_validator("database_url")
     @classmethod

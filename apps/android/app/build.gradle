@@ -1,0 +1,61 @@
+// FinSight AI for Android: a Trusted Web Activity. The installed app opens the FinSight website full-screen in the
+// user's own browser engine (Chrome), so sign-in, uploads, downloads and live updates work exactly as on the web.
+//
+// Build: gradle :app:assembleRelease -PappUrl=https://your-site.example/app
+// Signing: environment variables ANDROID_KEYSTORE (path), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+// ANDROID_KEY_PASSWORD. See docs/APPS.md.
+plugins {
+    id "com.android.application"
+}
+
+def appUrl = (project.findProperty("appUrl") ?: "https://example.org/app").toString()
+def appHost = new URI(appUrl).host
+if (appHost == null) {
+    throw new GradleException("appUrl must be a full https:// address, got: " + appUrl)
+}
+
+android {
+    namespace "ai.finsight.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "ai.finsight.app"
+        minSdk 24
+        targetSdk 35
+        versionCode((project.findProperty("versionCode") ?: "1").toString().toInteger())
+        versionName((project.findProperty("versionName") ?: "1.0.0").toString())
+        manifestPlaceholders = [hostName: appHost, defaultUrl: appUrl]
+        resValue "string", "asset_statements",
+            '[{ \\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], \\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://' + appHost + '\\"}}]'
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv("ANDROID_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("ANDROID_KEYSTORE")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
+}
