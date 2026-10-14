@@ -21,11 +21,26 @@
     "appId": "ai.finsight.desktop",
     "productName": "FinSight AI",
     "copyright": "FinSight AI",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "offline.html", "app-config.json", "package.json"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "offline.html",
+      "app-config.json",
+      "package.json"
+    ],
     "publish": null,
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "artifactName": "FinSight-AI-Setup.${ext}"
     },
     "nsis": {
@@ -37,17 +52,34 @@
       "shortcutName": "FinSight AI"
     },
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "category": "public.app-category.finance",
-      "identity": "-",
+      "identity": null,
       "hardenedRuntime": false,
       "artifactName": "FinSight-AI.${ext}"
     },
-    "dmg": { "title": "FinSight AI" },
+    "dmg": {
+      "title": "FinSight AI"
+    },
     "linux": {
-      "target": [{ "target": "AppImage", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "category": "Finance",
       "artifactName": "FinSight-AI.${ext}"
-    }
+    },
+    "afterPack": "build/adhoc-sign.js"
   }
 }
