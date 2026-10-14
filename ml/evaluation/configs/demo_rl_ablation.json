@@ -1,0 +1,7 @@
+{
+  "strategies": ["equal_weight", "rule_based", "ppo_unfiltered", "ppo_credibility", "ppo_no_gate", "dqn_credibility"],
+  "timesteps": 15000,
+  "seeds": [7, 11, 23],
+  "max_folds": 3,
+  "analyses": {"bootstrap": true, "placebo": true, "cost_sensitivity": true, "threshold_sensitivity": true}
+}

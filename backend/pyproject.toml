@@ -1,0 +1,71 @@
+[project]
+name = "finsight-backend"
+version = "0.1.0"
+description = "FinSight AI backend: data pipeline, credibility engine, RL portfolio research platform"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.6",
+  "uvicorn[standard]>=0.32.1",
+  "pydantic>=2.10",
+  "pydantic-settings>=2.6",
+  "email-validator>=2.2",
+  "sqlalchemy>=2.0.36",
+  "alembic>=1.14",
+  "psycopg[binary]>=3.2.3",
+  "redis>=5.2",
+  "argon2-cffi>=23.1",
+  "pyjwt>=2.10",
+  "httpx>=0.28",
+  "python-multipart>=0.0.19",
+  "pandas>=2.2.3",
+  "numpy>=2.1",
+  "scipy>=1.14",
+  "scikit-learn>=1.6",
+  "pyyaml>=6.0.2",
+  "feedparser>=6.0.11",
+  "fpdf2>=2.8.2",
+  "joblib>=1.4",
+]
+
+[project.optional-dependencies]
+providers = ["yfinance>=0.2.50"]
+rl = ["gymnasium>=1.0", "stable-baselines3>=2.4", "torch>=2.5"]
+nlp = ["transformers>=4.47", "torch>=2.5"]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.8.4",
+  "mypy>=1.13",
+  "types-PyYAML",
+  "types-redis",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101", "B008", "S311", "E501", "S105", "S106", "B904", "UP046", "UP047"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
+check_untyped_defs = false
+follow_imports = "silent"
+warn_unused_ignores = false
+files = ["app/core", "app/services/portfolio", "app/services/backtesting/metrics.py", "app/services/sentiment/aggregation.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
