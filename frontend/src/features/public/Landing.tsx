@@ -57,7 +57,7 @@ export default function Landing() {
             <Link to="/register"><Button size="lg">Create free account <ArrowRight /></Button></Link>
             <Link to="/login?demo=1"><Button size="lg" variant="secondary"><FlaskConical /> Explore the demo</Button></Link>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground">Demo login: demo@finsight.example · DemoPass123! (development seed only)</p>
+          <p className="mt-4 text-xs text-muted-foreground">Demo login: demo@finsight.example · DemoPass123! — shared demo account; create your own free account for private work</p>
 
           <div className="mx-auto mt-14 grid max-w-4xl gap-3 text-left sm:grid-cols-3">
             {[

@@ -67,7 +67,7 @@ class Trade(IdMixin, Base):
     quantity: Mapped[int] = mapped_column(Integer)
     price: Mapped[float] = mapped_column(Float)  # execution price after slippage
     reference_price: Mapped[float] = mapped_column(Float)
-    price_basis: Mapped[str] = mapped_column(String(40))  # e.g. "latest available close (demo)"
+    price_basis: Mapped[str] = mapped_column(String(160))  # e.g. "latest available close (demo)"
     gross_value: Mapped[float] = mapped_column(Float)
     charges: Mapped[dict] = mapped_column(default=dict)
     total_charges: Mapped[float] = mapped_column(Float)

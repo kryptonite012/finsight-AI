@@ -2,11 +2,14 @@
 """Seed the clearly-labelled DEMO environment.
 
 Usage (from the repository root):
-    python scripts/seed_demo_data.py [--skip-model] [--activate-demo-model] [--force]
+    python scripts/seed_demo_data.py [--skip-model] [--activate-demo-model] [--force] [--public]
 
 Creates: migrations, synthetic market/news/evidence data, research dataset registry, sample datasets,
 an evaluated (not activated) credibility model trained on SYNTHETIC labels, and two development-only demo
 accounts. Refuses to run in APP_ENV=production unless --force is given.
+
+--public prepares a public demo deployment (allowed in production): it creates only the shared demo account,
+with the least-privileged "user" role, and no support/admin account. Safe to run on every start (idempotent).
 """
 
 from __future__ import annotations
@@ -96,9 +99,13 @@ def main() -> None:
     ap.add_argument("--skip-model", action="store_true")
     ap.add_argument("--activate-demo-model", action="store_true")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--public", action="store_true", help="public demo: one shared low-privilege demo account only")
     args = ap.parse_args()
     s = get_settings()
-    if s.app_env == "production" and not args.force:
+    demo_users = [(e, p, n, "user") for e, p, n, _ in DEMO_USERS[:1]] if args.public else DEMO_USERS
+    if args.public and args.activate_demo_model:
+        sys.exit("--activate-demo-model is not allowed with --public (activation affects every user).")
+    if s.app_env == "production" and not (args.force or args.public):
         sys.exit("Refusing to seed demo accounts in production (use --force if you really mean it).")
     t0 = time.time()
     print("Running migrations...")
@@ -138,7 +145,7 @@ def main() -> None:
             samples[kind] = existing
         print("Sample datasets ready.")
         users = {}
-        for email, pw, name, role in DEMO_USERS:
+        for email, pw, name, role in demo_users:
             u = db.scalar(select(User).where(User.email == email))
             if u is None:
                 u = User(email=email, full_name=name, password_hash=hash_password(pw), role=role, is_demo=True, email_verified=True)
@@ -172,7 +179,8 @@ def main() -> None:
             db.add(Experiment(user_id=demo.id, name="Credibility gate ablation (demo)", tags=["demo", "ablation"],
                               hypothesis="Shrinking exposure when credibility confidence is low reduces drawdowns after fabricated news.",
                               description="Compare rule_based / PPO with and without the gate on synthetic data. Mechanics only."))
-        print("Demo accounts ready:", ", ".join(f"{e} / {p}" for e, p, _, _ in DEMO_USERS), "(DEVELOPMENT ONLY)")
+        label = "(shared public demo account)" if args.public else "(DEVELOPMENT ONLY)"
+        print("Demo accounts ready:", ", ".join(f"{e} / {p}" for e, p, _, _ in demo_users), label)
     if not args.skip_model:
         with session_scope() as db:
             if db.scalar(select(ModelVersion.id).where(ModelVersion.family == "credibility", ModelVersion.training_data_is_synthetic.is_(True))) is None:

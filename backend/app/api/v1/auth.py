@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from app.api.deps import DB, CurrentUser, client_ip
 from app.core import ratelimit
 from app.core.config import get_settings
-from app.core.errors import AppError, Conflict, ServiceUnavailable, Unauthorized
+from app.core.errors import AppError, Conflict, Forbidden, ServiceUnavailable, Unauthorized
 from app.core.events import audit
 from app.db.base import utcnow
 from app.models import PasswordResetToken, RefreshToken, User, UserPreferences, Watchlist
@@ -94,8 +94,10 @@ def register(body: RegisterIn, request: Request, response: Response, db: DB) -> 
     if db.scalar(select(User.id).where(func.lower(User.email) == email)):
         raise Conflict("An account with this email already exists")
     is_first = (db.scalar(select(func.count(User.id)).where(User.is_demo.is_(False))) or 0) == 0
+    admins = s.admin_email_set
+    make_admin = email.lower() in admins if admins else is_first and s.first_user_is_admin
     user = User(email=email, full_name=body.full_name.strip(), password_hash=hash_password(body.password),
-                role="admin" if is_first and s.first_user_is_admin else "user")
+                role="admin" if make_admin else "user")
     db.add(user)
     db.flush()
     ensure_preferences(db, user)
@@ -122,7 +124,8 @@ def login(body: LoginIn, request: Request, response: Response, db: DB) -> TokenO
     if user is None or not verify_password(body.password, user.password_hash) or not user.is_active:
         if user:
             user.failed_logins += 1
-            if user.failed_logins >= 5:
+            # The shared public demo account is never locked, so nobody can lock others out of it.
+            if user.failed_logins >= 5 and not user.is_demo:
                 user.locked_until = now + timedelta(minutes=15)
                 user.failed_logins = 0
             audit(db, "auth.login", user_id=user.id, ip=ip, outcome="failure", details={"reason": "bad_credentials"})
@@ -198,6 +201,8 @@ def update_profile(body: ProfileIn, user: CurrentUser, db: DB) -> UserOut:
 @router.post("/password", response_model=Message)
 def change_password(body: PasswordChangeIn, request: Request, user: CurrentUser, db: DB) -> Message:
     ratelimit.check(f"pwchange:{user.id}", 5, 300)
+    if user.is_demo:
+        raise Forbidden("The shared demo account's password cannot be changed. Create your own free account instead.")
     if not verify_password(body.current_password, user.password_hash):
         audit(db, "auth.password_change", user_id=user.id, ip=client_ip(request), outcome="failure")
         db.commit()

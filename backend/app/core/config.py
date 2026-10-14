@@ -64,10 +64,15 @@ class Settings(BaseSettings):
     artifact_dir: Path = REPO_ROOT / "ml" / "artifacts"
     model_cache_dir: Path = REPO_ROOT / "ml" / "model_cache"
     configs_dir: Path = REPO_ROOT / "configs"
+    # Built SPA (``npm run build``). When present, the API process also serves the website.
+    frontend_dist: Path = REPO_ROOT / "frontend" / "dist"
     max_upload_mb: int = 20
 
     # --- workers ------------------------------------------------------------------------
     embedded_worker: bool = True
+    # Single-container hosting (e.g. a free Render web service) cannot run a second process type.
+    # Setting this explicitly acknowledges that the worker shares the web container.
+    allow_embedded_worker_in_production: bool = False
     worker_concurrency: int = 2
     worker_poll_seconds: float = 1.0
     job_heartbeat_timeout_seconds: int = 300
@@ -95,6 +100,18 @@ class Settings(BaseSettings):
     support_email: str = "support@finsight.example"
 
     first_user_is_admin: bool = True
+    # Comma-separated. When set, ONLY these emails become admins on registration (recommended for public
+    # deployments, so a stranger cannot claim the first-user admin role).
+    admin_emails: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg3(cls, v: str) -> str:
+        # Hosting providers hand out postgres:// or postgresql:// URLs; the installed driver is psycopg 3.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @field_validator("log_level")
     @classmethod
@@ -108,13 +125,20 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be set to a random value of at least 32 characters in production")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in production")
-            if self.embedded_worker:
-                raise ValueError("Run a dedicated worker in production (EMBEDDED_WORKER=false)")
+            if self.embedded_worker and not self.allow_embedded_worker_in_production:
+                raise ValueError(
+                    "Run a dedicated worker in production (EMBEDDED_WORKER=false) "
+                    "or set ALLOW_EMBEDDED_WORKER_IN_PRODUCTION=true"
+                )
         return self
 
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.cors_allowlist.split(",") if o.strip()]
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
     @property
     def is_sqlite(self) -> bool:

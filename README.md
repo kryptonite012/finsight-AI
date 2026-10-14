@@ -11,6 +11,10 @@ evaluated.
 > short selling or derivatives, and nothing here is investment advice. The bundled demo dataset is **synthetic** and is
 > labelled as such everywhere.
 
+**Put it online:** the repository deploys as a single service with a Render Blueprint (`render.yaml`). The
+setup is New → Blueprint → choose the repo → enter your email as `ADMIN_EMAILS` → Apply. Step-by-step
+instructions, free-plan limits and other hosts are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ---
 
 ## 1. The research problem
@@ -129,6 +133,13 @@ docker compose exec backend python /app/scripts/seed_demo_data.py   # optional d
 Open <http://localhost:8080>. nginx serves the SPA and proxies `/api` (including SSE) to the API.
 The backend image installs CPU-only PyTorch; build with `--build-arg INSTALL_RL=0` to skip RL.
 
+### 8b. Single-service image (public hosting)
+
+The root `Dockerfile` builds the website and the API into one image. The API serves the SPA, so there is one URL
+and no nginx. `scripts/start_backend.sh` runs migrations, optionally seeds the public demo, then starts uvicorn on
+`$PORT`. `render.yaml` deploys it to Render together with a PostgreSQL database. See
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ## 9. Environment variables
 
 All settings are validated in `backend/app/core/config.py`; see [.env.example](.env.example) for the full,
@@ -136,7 +147,10 @@ commented list. Key variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `APP_ENV` | `development` | `production` enforces a strong `JWT_SECRET`, `COOKIE_SECURE=true` and a dedicated worker |
+| `APP_ENV` | `development` | `production` enforces a strong `JWT_SECRET`, `COOKIE_SECURE=true` and a dedicated worker (unless `ALLOW_EMBEDDED_WORKER_IN_PRODUCTION=true`) |
+| `ADMIN_EMAILS` | empty | when set, only these emails become admins on registration (use on public deployments) |
+| `SEED_DEMO_ON_START` | `false` | container start runs `seed_demo_data.py --public` (shared, low-privilege demo account) |
+| `FRONTEND_DIST` | `frontend/dist` | when it contains a build, the API also serves the website |
 | `DATABASE_URL` | SQLite in `backend/data/` | e.g. `postgresql+psycopg://user:pass@host:5432/finsight` |
 | `REDIS_URL` | empty | optional shared rate limiting |
 | `JWT_SECRET`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`, `COOKIE_SECURE` | dev values | session security |
@@ -182,6 +196,7 @@ place. See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ```bash
 cd backend && .venv/bin/pytest            # unit + API integration tests (no network)
+TEST_DATABASE_URL=postgresql+psycopg://user@host/empty_db .venv/bin/pytest   # same suite on PostgreSQL
 cd backend && .venv/bin/ruff check app tests && .venv/bin/mypy
 cd frontend && npm run typecheck && npm test && npm run build
 # end-to-end: start backend (with worker) and frontend first, then

@@ -1,4 +1,4 @@
-"""Test configuration: isolated SQLite database, real Alembic migrations, no network, jobs drained in-process."""
+"""Test configuration: isolated SQLite database (or an empty database from TEST_DATABASE_URL), real Alembic migrations, no network, jobs drained in-process."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 _TMP = Path(tempfile.mkdtemp(prefix="finsight-test-"))
 os.environ.update({
     "APP_ENV": "test",
-    "DATABASE_URL": f"sqlite:///{_TMP / 'test.db'}",
+    "DATABASE_URL": os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_TMP / 'test.db'}",
     "STORAGE_DIR": str(_TMP / "data"),
     "ARTIFACT_DIR": str(_TMP / "artifacts"),
     "MODEL_CACHE_DIR": str(_TMP / "models"),
