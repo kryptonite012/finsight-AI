@@ -21,6 +21,7 @@ from app.models.news import (
     SavedArticle,
     SentimentAssessment,
     SentimentSnapshot,
+    SourceReputationEvent,
 )
 from app.models.portfolio import (
     Holding,
@@ -60,6 +61,6 @@ __all__ = [
     "EvidenceDocument", "Experiment", "ExtractedClaim", "Holding", "Job", "LiveQuote", "MarketHoliday", "MarketPrice",
     "ModelVersion", "NewsArticle", "Notification", "PasswordResetToken", "Portfolio", "PortfolioDecision",
     "PortfolioValuation", "RefreshToken", "Report", "SavedArticle", "SentimentAssessment", "SentimentSnapshot",
-    "SimulatedOrder", "SupportMessage", "SupportTicket", "Symbol", "Trade", "TrainingRun", "User",
+    "SimulatedOrder", "SourceReputationEvent", "SupportMessage", "SupportTicket", "Symbol", "Trade", "TrainingRun", "User",
     "UserPreferences", "Watchlist", "WatchlistItem",
 ]

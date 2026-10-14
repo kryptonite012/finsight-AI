@@ -319,6 +319,7 @@ def _validate_alert(db: DB, user: User, body: AlertIn) -> None:
     if body.alert_type not in ALERT_TYPES:
         raise AppError(f"alert_type must be one of {sorted(ALERT_TYPES)}", status_code=422, code="validation_error")
     needs_symbol = body.alert_type in ("price_above", "price_below", "price_move_pct", "credibility_change", "sentiment_shift")
+    # misinformation_cluster: symbol optional (all stocks when omitted); threshold = minimum items in 48 h
     if needs_symbol:
         from app.api.v1.market import get_symbol
 

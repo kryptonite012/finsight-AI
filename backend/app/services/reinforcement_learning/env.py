@@ -7,7 +7,9 @@ Portfolio state: current weights (assets + cash), current drawdown, last turnove
 
 Actions:
   * PPO (continuous): a in R^(N+1) -> softmax -> weights over assets + cash, then constraints.
-  * DQN (discrete): one of DQN_ACTIONS portfolio templates (documented below), then constraints.
+  * DQN (discrete): one of the research paper's five portfolio moves (Section 3.7, ``DQN_ACTIONS``) applied to
+    the current weights, then constraints. The older template set (``DQN_TEMPLATE_ACTIONS``) remains selectable
+    with ``dqn_actions="templates"``.
 
 Reward (per rebalance interval of h trading days, net of all modelled trading costs):
   rho_t = log(V_{t+h} / V_t) - gamma_dd * max(0, DD_{t+h} - DD_t),   DD = 1 - V / running_peak
@@ -40,7 +42,15 @@ except ImportError:  # pragma: no cover
     GYM_AVAILABLE = False
     gym = None  # type: ignore[assignment]
 
+# Research paper Section 3.7: "a small set of portfolio moves"
 DQN_ACTIONS = [
+    ("HOLD", "Hold: keep current weights (no trade)"),
+    ("SHIFT_5PCT_TO_SENTIMENT", "Shift 5% of value from the lowest- to the highest-sentiment decile of assets"),
+    ("REDUCE_EQUITY_10PCT", "Reduce equity exposure by 10% of value (move to cash)"),
+    ("INCREASE_EQUITY_10PCT", "Increase equity exposure by 10% of value (from cash, pro rata)"),
+    ("EQUAL_WEIGHT", "Rebalance to equal weight across tradable assets"),
+]
+DQN_TEMPLATE_ACTIONS = [
     ("ALL_CASH", "Move entirely to cash"),
     ("EQUAL_WEIGHT", "Equal weight across all assets"),
     ("MOMENTUM_TOP3", "Equal weight the 3 assets with highest 60-day momentum"),
@@ -49,6 +59,13 @@ DQN_ACTIONS = [
     ("LOW_VOL_TOP3", "Equal weight the 3 lowest-volatility assets"),
     ("HOLD", "Keep current weights (no trade)"),
 ]
+ACTION_SETS = {"paper": DQN_ACTIONS, "templates": DQN_TEMPLATE_ACTIONS}
+
+
+def action_set(name: str) -> list[tuple[str, str]]:
+    return ACTION_SETS.get(name, DQN_ACTIONS)
+
+
 N_ASSET_FEATS = 11
 
 
@@ -70,6 +87,9 @@ class EnvSpec:
     c_no_news: float = 0.75
     constraints: ConstraintConfig = ConstraintConfig()
     random_start: bool = True
+    dqn_actions: str = "paper"
+    spread_bps: float = 0.0
+    impact_eta: float = 0.0
 
 
 def build_obs(spec: EnvSpec, t: int, weights: np.ndarray, drawdown: float, last_turnover: float) -> np.ndarray:
@@ -98,30 +118,60 @@ def softmax_weights(action: np.ndarray) -> np.ndarray:
 
 
 def template_weights(k: int, spec: EnvSpec, t: int, current: np.ndarray) -> np.ndarray:
-    """Asset weights (without cash) for DQN template ``k``."""
+    """Asset weights (without cash) after DQN action ``k`` of the spec's action set."""
     n = spec.feats_raw.shape[1]
     w = np.zeros(n)
-    name = DQN_ACTIONS[k][0]
+    name = action_set(spec.dqn_actions)[k][0]
     tradable = ~np.isnan(spec.panel.close[t])
-    if name == "ALL_CASH":
-        return w
+    held = np.where(tradable, current[:n], 0.0)
+    if name == "HOLD":
+        return current[:n].copy()
     if name == "EQUAL_WEIGHT":
         w[tradable] = 1.0 / max(tradable.sum(), 1)
-    elif name == "HALF_EQUAL":
+        return w
+    if name == "SHIFT_5PCT_TO_SENTIMENT":
+        sent = np.where(tradable, spec.sentiment[t], np.nan)
+        if np.all(np.isnan(sent)):
+            return held
+        k_dec = max(1, int(round(0.1 * tradable.sum())))
+        order = np.argsort(np.nan_to_num(sent, nan=np.inf))
+        low = [i for i in order[:k_dec] if tradable[i] and held[i] > 0]
+        high = [i for i in np.argsort(-np.nan_to_num(sent, nan=-np.inf))[:k_dec] if tradable[i]]
+        w = held.copy()
+        if not high:
+            return w
+        src = sum(held[i] for i in low)
+        move = min(0.05, src) if low else min(0.05, max(0.0, 1 - held.sum()))  # from low-decile holdings, else cash
+        if low and src > 0:
+            for i in low:
+                w[i] -= move * held[i] / src
+        for i in high:
+            w[i] += move / len(high)
+        return np.clip(w, 0.0, 1.0)
+    if name == "REDUCE_EQUITY_10PCT":
+        eq = held.sum()
+        return held * (max(0.0, eq - 0.10) / eq) if eq > 0 else held
+    if name == "INCREASE_EQUITY_10PCT":
+        eq = held.sum()
+        add = min(0.10, max(0.0, 1 - eq))
+        if eq > 0:
+            return held * ((eq + add) / eq)
+        w[tradable] = add / max(tradable.sum(), 1)
+        return w
+    if name == "ALL_CASH":
+        return w
+    if name == "HALF_EQUAL":
         w[tradable] = 0.5 / max(tradable.sum(), 1)
-    elif name == "HOLD":
-        return current[:n].copy()
-    else:
-        if name == "MOMENTUM_TOP3":
-            score = np.nan_to_num(spec.feats_raw[t, :, 4], nan=-np.inf)
-        elif name == "LOW_VOL_TOP3":
-            score = -np.nan_to_num(spec.feats_raw[t, :, 3], nan=np.inf)
-        else:  # SENTIMENT_TOP3
-            score = np.where(spec.sentiment[t] > 0, spec.sentiment[t], -np.inf)
-        score = np.where(tradable, score, -np.inf)
-        top = [i for i in np.argsort(-score)[:3] if np.isfinite(score[i])]
-        for i in top:
-            w[i] = 1.0 / 3.0
+        return w
+    if name == "MOMENTUM_TOP3":
+        score = np.nan_to_num(spec.feats_raw[t, :, 4], nan=-np.inf)
+    elif name == "LOW_VOL_TOP3":
+        score = -np.nan_to_num(spec.feats_raw[t, :, 3], nan=np.inf)
+    else:  # SENTIMENT_TOP3
+        score = np.where(spec.sentiment[t] > 0, spec.sentiment[t], -np.inf)
+    score = np.where(tradable, score, -np.inf)
+    for i in [i for i in np.argsort(-score)[:3] if np.isfinite(score[i])]:
+        w[i] = 1.0 / 3.0
     return w
 
 
@@ -144,8 +194,9 @@ if GYM_AVAILABLE:
             self.discrete = discrete
             self.n = spec.feats_scaled.shape[1]
             self.observation_space = spaces.Box(-10, 10, shape=(obs_size(self.n),), dtype=np.float32)
-            self.action_space = spaces.Discrete(len(DQN_ACTIONS)) if discrete else spaces.Box(-3, 3, shape=(self.n + 1,), dtype=np.float32)
-            self.sim = ExecutionSimulator(spec.panel, spec.initial_capital, spec.cost_schedule, spec.slippage_bps, record_trades=False)
+            self.action_space = spaces.Discrete(len(action_set(spec.dqn_actions))) if discrete else spaces.Box(-3, 3, shape=(self.n + 1,), dtype=np.float32)
+            self.sim = ExecutionSimulator(spec.panel, spec.initial_capital, spec.cost_schedule, spec.slippage_bps, record_trades=False,
+                                          spread_bps=spec.spread_bps, impact_eta=spec.impact_eta)
             self._rng = np.random.default_rng(seed)
             self.t = spec.start
 

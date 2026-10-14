@@ -10,10 +10,11 @@ Hugging Face, RSS publishers and SEC returned proxy 403s).
 |---|---|
 | `ruff check app tests` | pass |
 | `mypy` (typed core modules) | pass, no issues in 16 files |
-| `pytest` (backend) | **66 passed on SQLite and 66 passed on PostgreSQL 16** (`TEST_DATABASE_URL`): 40 unit tests (costs, gate, constraints, simulator, reward, metrics, statistics, cleaning, claims, evidence, aggregation, security), 22 API integration tests through the real job runner, and 4 deployment tests (SPA serving and CSP, production guards, demo-account protection, `ADMIN_EMAILS`) |
-| `alembic upgrade head → downgrade base → upgrade head` | pass on SQLite **and PostgreSQL 16** |
+| `pytest` (backend) | **103 passed on SQLite and 103 passed on PostgreSQL 16** (`TEST_DATABASE_URL`), including 18 research-paper tests (Table 11/12 reproduction, Eq. 1/10/11, misinformation clusters, DQN moves, Eq. 17, no-trade band, median seed, Ledoit–Wolf test, event study, group Shapley). The original suite: 40 unit tests (costs, gate, constraints, simulator, reward, metrics, statistics, cleaning, claims, evidence, aggregation, security), 22 API integration tests through the real job runner, and 4 deployment tests (SPA serving and CSP, production guards, demo-account protection, `ADMIN_EMAILS`) |
+| `alembic upgrade head → downgrade base → upgrade head` | pass on SQLite **and PostgreSQL 16** (through `0004_source_reputation`) |
+| `scripts/paper_analysis.py` | reproduces Table 11 exactly (₹222.24, 0.2222 %); Table 12 within simulation error |
 | `npm run typecheck` | pass |
-| `npm test` (Vitest) | **20 passed** |
+| `npm test` (Vitest) | **22 passed** |
 | `npm run build` | pass |
 | `npm run e2e` (Playwright, real backend + worker + Vite) | **1 passed**: the full 14-step workflow (register → dashboard → data sources → upload → clean → audit report → analyse news → evidence/sentiment → paper portfolio + order → baseline backtest → metrics → PDF report → reload persistence) |
 | Browser tour of all 18 app pages in dark and light themes | no console errors, no crashes, no 5xx; mobile width (390 px) has no horizontal overflow |
@@ -70,4 +71,5 @@ Hugging Face, RSS publishers and SEC returned proxy 403s).
 4. An actual public deployment: needs the repository owner's hosting account (see `docs/DEPLOYMENT.md`).
 5. `bootstrap.ps1` on Windows.
 6. Research targets: require FakeNewsNet, a reviewed Indian misinformation dataset and real-data walk-forward runs.
+   The paper results that need external data or GPU time are listed in `docs/PAPER_MAPPING.md`.
 7. Email delivery for alerts and password reset (not configured; shown as skipped).

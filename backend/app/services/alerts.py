@@ -32,7 +32,8 @@ from app.models import (
 from app.services.market_data.session import IST
 from app.services.portfolio.paper import valuation
 
-CONDITION_TYPES = {"price_above", "price_below", "price_move_pct", "credibility_change", "sentiment_shift", "drawdown", "provider_failure"}
+CONDITION_TYPES = {"price_above", "price_below", "price_move_pct", "credibility_change", "misinformation_cluster", "sentiment_shift",
+                   "drawdown", "provider_failure"}
 EVENT_TYPES = {"backtest_complete", "training_complete", "model_failure"}
 ALERT_TYPES = CONDITION_TYPES | EVENT_TYPES
 
@@ -108,6 +109,18 @@ def evaluate_rule(db: Session, rule: AlertRule) -> AlertEvent | None:
             ca, title = hits[-1]
             return _deliver(db, rule, f"{len(hits)} new {sym.ticker} item(s) assessed as suspect/contradicted, e.g. '{title[:90]}'", float(len(hits)),
                             f"/app/news?article={ca.article_id}")
+    if t == "misinformation_cluster":
+        from app.services.credibility.clusters import misinformation_clusters
+
+        clusters = misinformation_clusters(db, hours=48, min_items=int(rule.threshold or 3), symbol_id=sym.id if sym else None)
+        fired = set(rule.state.get("fired", []))
+        new = [c for c in clusters if f"{c['symbol_id']}:{c['first_seen'][:13]}" not in fired]
+        if new:
+            c = new[0]
+            rule.state = {**rule.state, "fired": [*list(fired)[-200:], *(f"{x['symbol_id']}:{x['first_seen'][:13]}" for x in new)]}
+            tone = " with mostly positive tone (pump signature)" if c["pump_signature"] else ""
+            return _deliver(db, rule, f"{c['low_credibility_items']} low-credibility items about {c['ticker']} in 48 h{tone}",
+                            float(c["low_credibility_items"]), f"/app/credibility?cluster={c['symbol_id']}")
     if t == "sentiment_shift" and sym and rule.threshold:
         rows = db.execute(select(SentimentAssessment.polarity).join(ArticleTicker, ArticleTicker.article_id == SentimentAssessment.article_id)
                           .where(ArticleTicker.symbol_id == sym.id).order_by(SentimentAssessment.id.desc()).limit(10)).scalars().all()

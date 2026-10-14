@@ -103,7 +103,9 @@ def generate(db: Session, portfolio: Portfolio, prefs: dict[str, Any], model_ver
         mode = mv.config.get("sentiment_mode", "weighted")
         spec = EnvSpec(panel=data.panel, feats_scaled=scaler.transform(data.features), feats_raw=data.features,
                        sentiment=data.sentiment["weighted" if mode == "none" else mode], confidence=data.confidence["weighted" if mode == "none" else mode],
-                       news_count=data.news_count, start=0, end=t + 1)
+                       news_count=data.news_count, start=0, end=t + 1,
+                       # models trained before the paper's action set was introduced used the template set
+                       dqn_actions=str(mv.config.get("dqn_actions", "templates")))
         obs = build_obs(spec, t, full, 0.0, 0.0)
         a, _ = model.predict(obs, deterministic=True)
         weights = template_weights(int(a), spec, t, full) if algo == "dqn" else softmax_weights(np.asarray(a))[:-1]
@@ -111,8 +113,8 @@ def generate(db: Session, portfolio: Portfolio, prefs: dict[str, Any], model_ver
         mname, mver = mv.name, mv.version
     proposed = {tk: float(x) for tk, x in zip(data.panel.tickers, weights, strict=True)}
     proposed[CASH] = max(0.0, 1 - sum(proposed.values()))
-    gcfg = GateConfig(bool(prefs.get("gate_enabled", True)), float(prefs.get("c_low", 0.35)), float(prefs.get("c_high", 0.75)),
-                      float(prefs.get("g_min", 0.25)))
+    gcfg = GateConfig(bool(prefs.get("gate_enabled", True)), float(prefs.get("c_low", 0.4)), float(prefs.get("c_high", 0.8)),
+                      float(prefs.get("g_min", 0.3)))
     conf = {tk: (None if np.isnan(data.confidence["weighted"][t, j]) else float(data.confidence["weighted"][t, j])) for j, tk in enumerate(data.panel.tickers)}
     cbar = portfolio_credibility(proposed, conf, float(prefs.get("c_no_news", gcfg.c_high)))
     gated, gr = apply_gate(proposed, cbar, gcfg) if gcfg.enabled else (proposed, None)

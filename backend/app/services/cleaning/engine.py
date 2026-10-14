@@ -55,6 +55,14 @@ class CleaningConfig:
     corporate_actions: list[dict[str, Any]] = field(default_factory=list)  # {ticker, ex_date, ratio}
     near_duplicate_hamming: int = 6
     near_duplicate_jaccard: float = 0.8
+    # Paper Algorithm 1: a flagged jump is NOT repaired when the company made an announcement within
+    # +/- ``announcement_window_days`` (genuine news produces genuine jumps). {ticker: [iso dates]}
+    announcement_dates: dict[str, list[str]] = field(default_factory=dict)
+    announcement_window_days: int = 1
+    # "finance" = the finance-aware layer (paper L2); "generic" = mean imputation + z-score clipping of returns,
+    # the comparison arm of the paper's H3 / ablation A7. Generic mode skips calendar, corporate-action and Hampel logic.
+    mode: str = "finance"
+    generic_z_clip: float = 3.0
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> CleaningConfig:
@@ -69,6 +77,13 @@ class CleaningConfig:
             raise ValueError("hampel_window must be between 3 and 63")
         if not 0 < cfg.extreme_return_threshold < 5:
             raise ValueError("extreme_return_threshold must be in (0, 5)")
+        if cfg.mode not in ("finance", "generic"):
+            raise ValueError("mode must be finance | generic")
+        if cfg.mode == "generic":
+            cfg.repair_bad_ticks = False
+            cfg.detect_missing_sessions = False
+            cfg.corporate_actions = []
+            cfg.missing_price_strategy = "flag"
         return cfg
 
 
@@ -201,6 +216,48 @@ def trading_calendar(start: date, end: date, holidays: list[str]) -> list[date]:
 
 
 # ------------------------------------------------------------------------------------- OHLCV
+def _near_announcement(d: Any, dates: list[date], window: int) -> bool:
+    if not dates:
+        return False
+    day = d if isinstance(d, date) else pd.to_datetime(d).date()
+    return any(abs((day - a).days) <= window + (2 if day.weekday() == 0 or a.weekday() == 4 else 0) for a in dates)
+
+
+def _generic_clean(cleaned: pd.DataFrame, cfg: CleaningConfig, audit: list[AuditEntry], add_flag: Any) -> None:
+    """Generic cleaning (comparison arm for H3 / A7): per-ticker mean imputation of missing prices and clipping of
+    daily returns at +/- ``generic_z_clip`` standard deviations, ignoring calendars, corporate actions and news."""
+    for tk, g in cleaned.groupby("ticker"):
+        idx = list(g.index)
+        for c in [c for c in ("open", "high", "low", "close") if c in cleaned.columns]:
+            mean = float(np.nanmean(cleaned.loc[idx, c].to_numpy(dtype=float))) if cleaned.loc[idx, c].notna().any() else np.nan
+            for i in [i for i in idx if np.isnan(cleaned.at[i, c])]:
+                if np.isnan(mean):
+                    continue
+                audit.append(AuditEntry(int(cleaned.at[i, "_row"]), f"{tk}@{cleaned.at[i, 'date']}", c, "missing_value", "info",
+                                        "corrected", None, round(mean, 4), "generic: column mean imputation", "Generic cleaning arm"))
+                cleaned.at[i, c] = mean
+                add_flag(i, f"{c}_mean_imputed")
+        closes = np.array(cleaned.loc[idx, "close"].to_numpy(dtype=float), copy=True)
+        r = closes[1:] / closes[:-1] - 1
+        if len(r) < 3 or not np.isfinite(r).any():
+            continue
+        mu, sd = float(np.nanmean(r)), float(np.nanstd(r))
+        if sd <= 0:
+            continue
+        lo, hi = mu - cfg.generic_z_clip * sd, mu + cfg.generic_z_clip * sd
+        for k in range(1, len(closes)):
+            rk = closes[k] / closes[k - 1] - 1
+            if np.isfinite(rk) and (rk < lo or rk > hi):
+                newv = closes[k - 1] * (1 + min(max(rk, lo), hi))
+                i = idx[k]
+                audit.append(AuditEntry(int(cleaned.at[i, "_row"]), f"{tk}@{cleaned.at[i, 'date']}", "close", "zscore_clip", "info",
+                                        "corrected", round(float(closes[k]), 4), round(float(newv), 4),
+                                        f"generic: return clipped to mean +/- {cfg.generic_z_clip} sd", "Generic cleaning arm", float(rk)))
+                cleaned.at[i, "close"] = newv
+                closes[k] = newv
+                add_flag(i, "zscore_clipped")
+
+
 def clean_ohlcv(raw: pd.DataFrame, cfg: CleaningConfig, mapping: dict[str, str] | None = None) -> CleaningResult:
     t0 = time.perf_counter()
     audit: list[AuditEntry] = []
@@ -342,6 +399,13 @@ def clean_ohlcv(raw: pd.DataFrame, cfg: CleaningConfig, mapping: dict[str, str] 
     ca_by_ticker: dict[str, list[dict[str, Any]]] = {}
     for a in cfg.corporate_actions:
         ca_by_ticker.setdefault(normalize_ticker(a.get("ticker")) or "", []).append(a)
+    ann_by_ticker: dict[str, list[date]] = {}
+    for t_raw, days in (cfg.announcement_dates or {}).items():
+        for d in days:
+            try:
+                ann_by_ticker.setdefault(normalize_ticker(t_raw) or "", []).append(date.fromisoformat(str(d)[:10]))
+            except ValueError:
+                continue
 
     for tk, g in cleaned.groupby("ticker", sort=False):
         idx = g.index.to_numpy()
@@ -401,6 +465,15 @@ def clean_ohlcv(raw: pd.DataFrame, cfg: CleaningConfig, mapping: dict[str, str] 
                     flagged_outliers += 1
                     continue
             is_ext = abs(r) >= cfg.extreme_return_threshold
+            if cfg.mode == "generic":
+                continue  # generic mode: no finance-aware outlier logic (z-score clipping happens below)
+            if (mask[k] or is_ext) and _near_announcement(cleaned.at[i, "date"], ann_by_ticker.get(tk, []), cfg.announcement_window_days):
+                flagged_outliers += 1
+                audit.append(AuditEntry(int(cleaned.at[i, "_row"]), key, "close", "explained_jump", "info", "flagged",
+                                        round(float(r), 5), None, f"announcement within +/-{cfg.announcement_window_days} day(s)",
+                                        "Jump coincides with a company announcement; kept as genuine (not repaired)", float(r)))
+                add_flag(i, "explained_jump")
+                continue
             if mask[k] or is_ext:
                 nxt = rets[k + 1] if k + 1 < len(rets) else np.nan
                 reverts = np.isfinite(nxt) and np.sign(nxt) != np.sign(r) and abs(nxt) >= cfg.revert_ratio * abs(r) / (1 + r)
@@ -458,7 +531,8 @@ def clean_ohlcv(raw: pd.DataFrame, cfg: CleaningConfig, mapping: dict[str, str] 
             if missing:
                 audit.append(AuditEntry(None, tk, "date", "missing_sessions", "warning", "flagged",
                                         f"{len(missing)} sessions", None, "weekday calendar minus configured holidays",
-                                        "Not filled: absent sessions are not fabricated as observed prices. First: "
+                                        "Not filled: absent sessions are not fabricated as observed prices; the stock is "
+                                        "untradeable on those days. First: "
                                         + ", ".join(d.isoformat() for d in missing[:5])))
 
     # --- missing values within present rows
@@ -506,6 +580,9 @@ def clean_ohlcv(raw: pd.DataFrame, cfg: CleaningConfig, mapping: dict[str, str] 
             audit.append(AuditEntry(int(cleaned.at[i, "_row"]), str(cleaned.at[i, "ticker"]), "close", "missing_value", "warning",
                                     "rejected", None, None, "drop_row", "Row without close dropped by configuration"))
         cleaned = cleaned[~drop].reset_index(drop=True)
+
+    if cfg.mode == "generic":
+        _generic_clean(cleaned, cfg, audit, add_flag)
 
     for _tk, g in cleaned.groupby("ticker"):
         c = g["close"].to_numpy(dtype=float)

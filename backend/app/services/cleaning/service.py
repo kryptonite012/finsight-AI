@@ -99,6 +99,28 @@ def write_safe_csv(df: pd.DataFrame, path: Path) -> None:
     out.to_csv(path, index=False)
 
 
+def announcement_dates_for(db: Session, raw: Any, mapping: dict[str, str] | None) -> dict[str, list[str]]:
+    """Dates of exchange announcements / filings stored for the dataset's tickers (paper Algorithm 1, line 8)."""
+    from sqlalchemy import select
+
+    from app.models import EvidenceDocument, Symbol
+    from app.services.cleaning.engine import apply_mapping
+
+    try:
+        df = apply_mapping(raw, mapping)
+    except Exception:
+        return {}
+    if "ticker" not in df.columns:
+        return {}
+    tickers = {str(t).strip().upper() for t in df["ticker"].dropna().unique()[:500]}
+    out: dict[str, list[str]] = {}
+    rows = db.execute(select(Symbol.ticker, EvidenceDocument.published_at).join(EvidenceDocument, EvidenceDocument.symbol_id == Symbol.id)
+                      .where(Symbol.ticker.in_(tickers))).all()
+    for tk, published in rows:
+        out.setdefault(tk, []).append(published.date().isoformat())
+    return out
+
+
 def run_cleaning(db: Session, job: CleaningJob, progress: Any = None) -> dict[str, Any]:
     s = get_settings()
     ds = db.get(Dataset, job.dataset_id)
@@ -112,6 +134,8 @@ def run_cleaning(db: Session, job: CleaningJob, progress: Any = None) -> dict[st
     if progress:
         progress(0.15, "validating and cleaning")
     kind = ds.kind
+    if kind == "ohlcv" and cfg.mode == "finance" and not cfg.announcement_dates and (job.config.get("rules") or {}).get("use_db_announcements", True):
+        cfg.announcement_dates = announcement_dates_for(db, raw, mapping)
     if kind in ("news", "labeled_news", "evidence"):
         result = clean_news(raw, cfg, mapping)
     elif kind == "ohlcv":

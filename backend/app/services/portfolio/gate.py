@@ -22,9 +22,9 @@ CASH = "CASH"
 @dataclass(frozen=True)
 class GateConfig:
     enabled: bool = True
-    c_low: float = 0.35
-    c_high: float = 0.75
-    g_min: float = 0.25
+    c_low: float = 0.4  # research paper Table 6: (c_lo, c_hi, g_min) = (0.4, 0.8, 0.3)
+    c_high: float = 0.8
+    g_min: float = 0.3
 
     def validate(self) -> None:
         for name in ("c_low", "c_high", "g_min"):

@@ -27,6 +27,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
+    average_precision_score,
     brier_score_loss,
     confusion_matrix,
     f1_score,
@@ -200,6 +201,8 @@ def classification_report(y: np.ndarray, p: np.ndarray, threshold: float = 0.5) 
         "false_positive_rate": float(fn / (fn + tp)) if (fn + tp) else None,  # credible flagged as not credible
         "false_negative_rate": float(fp / (fp + tn)) if (fp + tn) else None,  # misinformation passed as credible
         "brier": float(brier_score_loss(y, p)),
+        # area under the precision-recall curve for the misleading (not credible) class, scored by 1 - p
+        "pr_auc_not_credible": float(average_precision_score(1 - y, 1 - p)) if 0 < int(y.sum()) < len(y) else None,
         "ece": expected_calibration_error(y, p),
         "reliability": reliability_curve(y, p),
     }

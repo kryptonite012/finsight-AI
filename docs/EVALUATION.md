@@ -24,13 +24,24 @@ uses the same days, capital, constraints and cost model.
 | Key | Description |
 |---|---|
 | `buy_and_hold` | equal weight at the first decision, never rebalanced |
-| `equal_weight` | 1/N, periodic rebalance |
+| `equal_weight` | 1/N, rebalanced every 21 sessions |
+| `min_variance` | Ledoit–Wolf minimum variance, long-only, rebalanced every 21 sessions |
 | `price_only` | top-k 60-day momentum with price above 50-day MA |
 | `rule_based` | z(momentum) + 3·β·S, top-k positive scores, with gate |
-| `ppo_unfiltered` | PPO with unfiltered sentiment, no gate |
-| `ppo_credibility` | PPO with credibility-weighted sentiment + gate (full pipeline) |
-| `ppo_no_gate` | same policy as above, gate disabled (clean ablation) |
-| `dqn_credibility` | DQN templates with credibility-weighted sentiment + gate |
+| `rule_based_no_gate` | the same rule with the gate disabled |
+| `ppo_prices` | **A0** PPO on prices only (no news inputs) |
+| `ppo_unfiltered` | **A1** PPO with unfiltered sentiment, no gate |
+| `ppo_generic` | **A2** PPO with sentiment filtered by a generic (LIAR/FakeNewsNet) model; *unavailable* until one is registered |
+| `ppo_text` | **A3** PPO with sentiment weighted by the text model only |
+| `ppo_hard` | **A4** PPO with a hard θ filter but no c_k weighting |
+| `ppo_no_gate` | **A5** full credibility signal, gate disabled |
+| `ppo_credibility` | **A6** full pipeline: Eq. 1 credibility-weighted sentiment + Eq. 5 gate |
+| `dqn_credibility` | **A8** DQN with the paper's five discrete moves + gate |
+
+A7 (A6 with generic cleaning) is run by cleaning the dataset with `mode="generic"` first. Presets
+`paper_baselines`, `ablation_grid_quick`, `ablation_grid` and `paper_protocol` are listed by `GET /rl/configurations` and in the Backtesting Lab.
+RL results use the **median-Sharpe seed** (`seed_selection="median"`), not the best. Optional frictions: half-spread
+`spread_bps`, square-root impact `impact_eta` (Eq. 17) and a no-trade band `no_trade_band` (Algorithm 3).
 | `*_placebo` | the same policy with news sentiment shuffled across dates |
 
 ## Metrics (`backend/app/services/backtesting/metrics.py`)
@@ -50,9 +61,17 @@ with fewer than 20 observations or zero volatility.
   a paired t-test on daily return differences.
 * **Deflated Sharpe Ratio** (Bailey & López de Prado 2014). Trials = every strategy and every RL seed in the run
   plus prior trials recorded on the experiment.
+* **Ledoit–Wolf HAC test** of the Sharpe difference for each ablation pair (paper §3.9).
+* **Event study (RQ5)**: mean cumulative excess return of gated vs ungated policies from 5 sessions before to
+  20 after each contradicted claim (`stats.event_study`).
 * **Placebo**: date-shuffled news for rule-based and PPO policies.
 * **Sensitivity**: transaction-cost multipliers (0, 0.5, 1, 2, 3×) and gate thresholds (c_low 0.2–0.55) with
   policies held fixed; seed-to-seed variability table for RL.
+
+## Paper Section 4 reproduction
+
+`GET /research/paper-analysis` (and the Reports page) recomputes Table 11, Proposition 1, Table 12 and Figs 5–7 from
+code. Results are stylised simulations, not market results. See `docs/PAPER_MAPPING.md`.
 
 ## Reproducibility
 

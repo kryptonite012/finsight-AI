@@ -6,14 +6,14 @@ import { api, download } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { useLiveJob } from "@/lib/events";
 import { useTheme } from "@/lib/theme";
-import { date, fixed, money, number, pct } from "@/lib/format";
+import { date, fixed, money, number, pct, toneOf } from "@/lib/format";
 import { seriesColor } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { Badge, DemoBadge, EmptyState, ErrorState, LoadingBlock, Notice, Progress, StatusBadge } from "@/components/ui/feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui/overlay";
-import { KV, PageHeader } from "@/components/ui/page";
+import { KV, PageHeader, Stat } from "@/components/ui/page";
 import { DataTable } from "@/components/ui/data-table";
 import { AllocationChart, BarSeriesChart, LineSeriesChart, MonthlyHeatmap } from "@/components/charts";
 
@@ -214,13 +214,38 @@ export default function BacktestDetail() {
                   <DataTable rows={Object.entries(stats.paired ?? {})} rowKey={(r: any) => r[0]} dense columns={[
                     { key: "p", header: "Comparison", cell: (r: any) => <span className="text-xs">{r[0]}</span> },
                     { key: "d", header: "ΔSharpe [95% CI]", align: "right", cell: (r: any) => r[1].available ? <span className="num text-xs">{fixed(r[1].sharpe_diff)} [{fixed(r[1].ci_low)}, {fixed(r[1].ci_high)}]</span> : <span className="text-xs">{r[1].reason}</span> },
-                    { key: "pv", header: "p (one-sided)", align: "right", cell: (r: any) => <span className="num text-xs">{fixed(r[1].p_value_bootstrap_one_sided, 3)}</span> },
+                    { key: "pv", header: "p bootstrap (1-sided)", align: "right", cell: (r: any) => <span className="num text-xs">{fixed(r[1].p_value_bootstrap_one_sided, 3)}</span> },
+                    { key: "lw", header: "p Ledoit-Wolf (2-sided)", align: "right", cell: (r: any) => r[1].ledoit_wolf?.available
+                      ? <Badge tone={r[1].ledoit_wolf.p_value_two_sided < 0.05 ? "positive" : "neutral"}>{fixed(r[1].ledoit_wolf.p_value_two_sided, 3)}</Badge>
+                      : <span className="text-xs text-muted-foreground">—</span> },
                   ]} />
-                  <p className="px-4 pb-3 text-[11px] text-muted-foreground">Intervals crossing zero mean the difference is not statistically distinguishable on this sample.</p>
+                  <p className="px-4 pb-3 text-[11px] text-muted-foreground">Intervals crossing zero mean the difference is not statistically distinguishable on this sample. Ledoit-Wolf: HAC (Newey-West) test of equal Sharpe ratios, robust to heavy tails and autocorrelation (paper H1).</p>
                 </Card>
+                {Object.entries(stats.event_study ?? {}).map(([pair, es]: [string, any]) => (
+                  <Card key={pair} className="lg:col-span-2">
+                    <CardHeader title={`Event study (RQ5): ${pair}`}
+                      description={`${es.n_events} documented misinformation episode(s) · window ${es.window?.pre_sessions} sessions before the first false item to ${es.window?.post_sessions_after_correction} after the correction`} />
+                    {es.n_events === 0 ? <EmptyState title="No contradicted claims about these stocks in the test period" /> : (
+                      <>
+                        <CardBody className="grid gap-3 sm:grid-cols-3">
+                          <Stat label="Mean drawdown reduction" value={pct(es.mean_drawdown_reduction, 2, true)} tone={toneOf(es.mean_drawdown_reduction)} help="Gated minus ungated max drawdown in the window; positive = the gate made drawdowns shallower" />
+                          <Stat label="Mean return difference" value={pct(es.mean_return_diff, 2, true)} tone={toneOf(es.mean_return_diff)} />
+                          <Stat label="Episodes where gate helped" value={pct(es.share_events_gate_reduced_drawdown, 0)} sub={es.wilcoxon_drawdown_p_one_sided != null ? `Wilcoxon p = ${fixed(es.wilcoxon_drawdown_p_one_sided, 3)}` : "fewer than 6 episodes: no test"} />
+                        </CardBody>
+                        <DataTable dense maxHeight="320px" rows={es.events} rowKey={(r: any) => `${r.article_id}`} columns={[
+                          { key: "t", header: "Stock", cell: (r: any) => <span className="num text-xs">{r.ticker}</span> },
+                          { key: "f", header: "First false item", cell: (r: any) => <span className="text-xs">{date(r.first_false)}</span> },
+                          { key: "c", header: "Correction", cell: (r: any) => <span className="text-xs">{date(r.correction)}</span> },
+                          { key: "g", header: "Gated ret · DD", align: "right", cell: (r: any) => <span className="num text-xs">{pct(r.gated_return, 1)} · {pct(r.gated_max_drawdown, 1)}</span> },
+                          { key: "u", header: "Ungated ret · DD", align: "right", cell: (r: any) => <span className="num text-xs">{pct(r.ungated_return, 1)} · {pct(r.ungated_max_drawdown, 1)}</span> },
+                        ]} />
+                      </>
+                    )}
+                  </Card>
+                ))}
                 {(stats.seed_variability ?? []).length > 0 && (
                   <Card className="lg:col-span-2">
-                    <CardHeader title="RL seed-to-seed variability" description="Every trained seed is reported; the policy used per fold is the best by validation Sharpe (disclosed selection rule)." />
+                    <CardHeader title="RL seed-to-seed variability" description={`Every trained seed is reported; the policy used per fold is the ${b.config?.seed_selection === "best" ? "best" : "median"} seed by validation Sharpe (paper 3.7: never the luckiest seed).`} />
                     <DataTable dense rows={stats.seed_variability} rowKey={(r: any) => `${r.fold}-${r.algo}-${r.sentiment}-${r.seed}`} columns={[
                       { key: "f", header: "Fold", cell: (r: any) => r.fold }, { key: "a", header: "Policy", cell: (r: any) => `${r.algo} / ${r.sentiment}` },
                       { key: "s", header: "Seed", cell: (r: any) => r.seed },

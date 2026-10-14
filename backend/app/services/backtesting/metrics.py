@@ -132,6 +132,9 @@ def compute_metrics(
         c = np.asarray(costs, dtype=float)
         out["total_costs"] = float(c.sum())
         out["costs_pct_of_avg_value"] = float(c.sum() / np.mean(v)) if np.mean(v) > 0 else None
+        # paper 3.9.4: total costs paid as a share of gross (pre-cost) return; undefined when gross P&L <= 0
+        gross = float(v[-1] - v[0] + c.sum()) if len(v) >= 2 else 0.0
+        out["costs_share_of_gross_return"] = float(c.sum() / gross) if gross > 0 else None
     if exposure is not None and len(exposure):
         out["avg_exposure"] = float(np.mean(exposure))
     if cash_weight is not None and len(cash_weight):

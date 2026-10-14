@@ -1,26 +1,29 @@
-r"""Credibility-weighted, entity-level sentiment aggregation.
+r"""Credibility-weighted, entity-level sentiment aggregation (research paper, Equation 1).
 
-For asset *i* at decision cutoff *t*, over eligible articles *k*:
+For asset *i* at decision cutoff *t*, over eligible articles *k* (first seen before the cutoff, within the window):
 
-    w_k    = c_k \cdot r_k \cdot \exp(-\lambda \cdot age_k) \cdot d_k
-    S(i,t) = \sum_k w_k \sigma_k / \sum_k w_k                    (0 when no eligible article)
+    base_k = r_k \cdot \exp(-\lambda \cdot age_k) \cdot d_k
+    S(i,t) = \sum_{k: c_k >= \theta} c_k base_k \sigma_k / (\epsilon + \sum_{k: c_k >= \theta} c_k base_k)
+    cbar(i,t) = \sum_k c_k base_k / \sum_k base_k          (ALL items, including rejected ones)
 
-    c_k    credibility weight (see ``credibility_weight``)
+    c_k    calibrated credibility Pr(genuine) from the stacked credibility model (Equation 11)
+    \theta hard credibility threshold (paper default 0.5): items below it never move the sentiment
     r_k    entity relevance of the article to asset i, in [0, 1]
     age_k  (t - first_seen_k) in days; items with age_k < 0 are *never* eligible (no look-ahead)
-    d_k    syndication de-duplication weight = 1 / cluster_size_k so that a story reprinted n times
-           counts once in total
+    \lambda = ln 2 / half-life
+    d_k    syndication de-duplication weight = 1 / cluster_size_k (a story reprinted n times counts once)
     \sigma_k  sentiment polarity p_pos - p_neg in [-1, 1]
 
-Aggregate credibility confidence (used by the exposure gate):
+cbar deliberately includes the rejected items: a burst of low-credibility chatter about a stock lowers it, and the
+exposure gate (Equation 5) reacts even though none of those items moves S. ``None`` when no eligible article
+exists (callers substitute ``c_no_news``; absence of news is not evidence of misinformation).
 
-    cbar(i,t) = \sum_k r_k e^{-\lambda age_k} d_k c_k / \sum_k r_k e^{-\lambda age_k} d_k
-
-and ``None`` when no eligible article exists (callers substitute ``c_no_news``; absence of news is
-not evidence of misinformation).
-
-Modes: ``weighted`` (above), ``unfiltered`` (c_k = 1 for every item, nothing excluded; used for the
-"RL with unfiltered sentiment" baseline).
+Modes (the ablation grid of paper Table 8):
+    ``unfiltered``  every item at weight 1, nothing excluded              (A1, raw sentiment)
+    ``generic``     hard threshold on a generic (LIAR/FakeNewsNet) detector, weight 1     (A2)
+    ``text``        hard threshold on the TEXT model probability only, weight 1   (A3, text-only filter)
+    ``hard``        hard threshold on c_k, survivors at weight 1            (A4, full filter, hard)
+    ``weighted``    hard threshold on c_k, survivors weighted by c_k        (A5/A6, the paper's Equation 1)
 """
 
 from __future__ import annotations
@@ -44,8 +47,9 @@ class AggregationParams:
     half_life_days: float = 3.0
     window_days: float = 10.0
     min_relevance: float = 0.3
+    theta: float = 0.5  # hard credibility threshold (paper Table 6)
     exclude_statuses: tuple[str, ...] = ("contradicted",)
-    unverified_weight: float = 0.4
+    unverified_weight: float = 0.4  # legacy status weighting (mode "status")
     use_model_probability: bool = True
 
     @property
@@ -58,6 +62,7 @@ class AggregationParams:
             "lambda": self.decay_lambda,
             "window_days": self.window_days,
             "min_relevance": self.min_relevance,
+            "theta": self.theta,
             "exclude_statuses": list(self.exclude_statuses),
             "unverified_weight": self.unverified_weight,
             "use_model_probability": self.use_model_probability,
@@ -76,6 +81,8 @@ class ArticleSignal:
     confidence: float  # c_k in [0,1] from the credibility assessment (aggregate_confidence)
     assessed_at: datetime | None = None
     title: str = ""
+    text_probability: float | None = None  # text model Pr(credible) alone (for the text-only ablation)
+    generic_probability: float | None = None  # generic (LIAR/FakeNewsNet) model Pr(credible), ablation A2
 
 
 @dataclass
@@ -87,7 +94,31 @@ class AggregateResult:
     contributions: list[dict[str, Any]] = field(default_factory=list)
 
 
+MODES = ("unfiltered", "generic", "text", "hard", "weighted", "status")
+
+
+def mode_weight(a: ArticleSignal, params: AggregationParams, mode: str) -> float:
+    """Weight of one item in the sentiment numerator for an aggregation mode (see module docstring)."""
+    if mode == "unfiltered":
+        return 1.0
+    if mode == "text":
+        p = a.text_probability if a.text_probability is not None else a.confidence
+        return 1.0 if p >= params.theta else 0.0
+    if mode == "generic":
+        return 1.0 if (a.generic_probability or 0.0) >= params.theta else 0.0
+    if mode == "status":
+        return credibility_weight(a, params)
+    if a.status in params.exclude_statuses or a.confidence < params.theta:
+        return 0.0
+    if mode == "hard":
+        return 1.0
+    if mode == "weighted":
+        return max(0.0, min(1.0, a.confidence))
+    raise ValueError(f"unknown aggregation mode {mode}")
+
+
 def credibility_weight(a: ArticleSignal, params: AggregationParams) -> float:
+    """Legacy status-based soft weighting (kept as the ``status`` mode for comparison)."""
     if a.status in params.exclude_statuses:
         return 0.0
     if a.status == "unverified":
@@ -116,12 +147,7 @@ def aggregate(
         decay = math.exp(-lam * age)
         dup = 1.0 / max(1, a.cluster_size)
         base = a.relevance * decay * dup
-        if mode == "unfiltered":
-            c = 1.0
-        elif mode == "weighted":
-            c = credibility_weight(a, params)
-        else:
-            raise ValueError(f"unknown aggregation mode {mode}")
+        c = mode_weight(a, params, mode)
         w = c * base
         n += 1
         num += w * a.polarity
@@ -139,6 +165,8 @@ def aggregate(
                 "decay": round(decay, 4),
                 "dedup_weight": round(dup, 4),
                 "credibility_weight": round(c, 4),
+                "credibility": round(a.confidence, 4),
+                "rejected": c == 0.0,
                 "status": a.status,
                 "weight": round(w, 6),
             }

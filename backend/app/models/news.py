@@ -188,3 +188,20 @@ class SavedArticle(IdMixin, TimestampMixin, Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     article_id: Mapped[int] = mapped_column(ForeignKey("news_articles.id", ondelete="CASCADE"))
+
+
+class SourceReputationEvent(IdMixin, Base):
+    """One verified outcome for a source (paper Eq. 10): a genuine (+1 to a_j) or false (+1 to b_j) item.
+
+    One row per article; an accepted analyst label overrides an evidence-derived outcome for the same article.
+    ``at`` is when the outcome became known, so reputation can be evaluated point-in-time (no look-ahead).
+    """
+
+    __tablename__ = "source_reputation_events"
+    __table_args__ = (Index("ix_srcrep_source_at", "source", "at"),)
+
+    article_id: Mapped[int] = mapped_column(ForeignKey("news_articles.id", ondelete="CASCADE"), unique=True)
+    source: Mapped[str] = mapped_column(String(200))  # normalised publisher name
+    outcome: Mapped[str] = mapped_column(String(10))  # genuine | false
+    origin: Mapped[str] = mapped_column(String(20))  # evidence | analyst
+    at: Mapped[datetime] = mapped_column(UTCDateTime())

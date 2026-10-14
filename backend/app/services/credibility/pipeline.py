@@ -38,6 +38,14 @@ from app.services.credibility.classifier import (
     engineered_features,
 )
 from app.services.credibility.evidence import EvidenceCandidate, verify_claims
+from app.services.credibility.stacking import (
+    clear_stacker_cache,
+    context_features,
+    get_stacker,
+    record_outcome,
+    source_posterior,
+    stack_inputs,
+)
 from app.services.credibility.text import is_near_duplicate, simhash
 from app.services.sentiment.models import get_sentiment_model
 
@@ -83,6 +91,7 @@ def get_credibility_model(db: Session) -> HeuristicCredibilityModel | TrainedCre
 
 def clear_model_cache() -> None:
     _model_cache.clear()
+    clear_stacker_cache()
 
 
 # ---------------------------------------------------------------------------- entity linking
@@ -286,15 +295,22 @@ def assess_credibility(db: Session, article: NewsArticle, *, as_of: datetime | N
             ))
             evidence_used_times.append(cand_by_id[m.evidence_id].first_seen_at)
 
-    rep = reputation_for(article.publisher)
+    rep = reputation_for(article.publisher)  # configured prior: the text model was trained with this feature
     feats = engineered_features(article.title, article.body, has_url=bool(article.url), source_reputation=rep,
                                 cluster_size=article.cluster_size)
     model = get_credibility_model(db)
     pred = model.predict(feats, f"{article.title}. {article.body}")
-    status, c_k, level, unc = derive_status(ver.status, pred.probability, pred.calibrated)
+    status, _rule_c, level, unc = derive_status(ver.status, pred.probability, pred.calibrated)
+    # Eq. 10 (point-in-time source posterior) + Eq. 11 (stacked, calibrated credibility c_k)
+    assessed_at = max(evidence_used_times)
+    posterior = source_posterior(db, article.publisher, assessed_at, exclude_article_id=article.id)
+    ctx = context_features(db, symbol_ids, assessed_at, article.cluster_size)
+    x = stack_inputs(pred.probability, ver.status, posterior["q_hat"], ctx)
+    stacker = get_stacker(db)
+    c_k = round(stacker.predict(x), 4)
     ca = CredibilityAssessment(
         article_id=article.id,
-        as_of=max(evidence_used_times),
+        as_of=assessed_at,
         created_at=utcnow(),
         model_name=pred.model_name,
         model_version=pred.model_version,
@@ -305,15 +321,16 @@ def assess_credibility(db: Session, article: NewsArticle, *, as_of: datetime | N
         evidence_status=ver.status,
         evidence_support_score=None if ver.support_score is None else round(ver.support_score, 4),
         verification_coverage=round(ver.coverage, 3),
-        source_reputation=rep,
+        source_reputation=round(posterior["q_hat"], 4),
         confidence_level=level,
         uncertainty=unc,
         status=status,
         aggregate_confidence=c_k,
-        features={n: round(float(v), 4) for n, v in zip(
+        features={**{n: round(float(v), 4) for n, v in zip(
             ["hype_terms", "anonymous_sourcing", "hedging", "attribution", "exclamations", "caps_ratio", "has_url",
              "numeric_specificity", "length_log", "source_reputation", "duplicate_count_log", "question_marks"],
             feats, strict=True)},
+            "stack_inputs": x, "source_posterior": posterior},
         explanation={
             "method": "linear SHAP (log-odds), exact for linear model under feature independence"
             if pred.calibrated else "heuristic weight x (value - reference)",
@@ -321,11 +338,16 @@ def assess_credibility(db: Session, article: NewsArticle, *, as_of: datetime | N
             "contributions": pred.contributions,
             "evidence_candidates": ver.n_candidates,
             "status_rule": f"evidence={ver.status}, p={pred.probability:.3f}, calibrated={pred.calibrated}",
+            "stacker": {"equation": "c = sigma(b0 + b1 logit(p_text) + b2 V+ + b3 V- + b4 logit(q_source) + b5 x_ctx), isotonic-calibrated",
+                        "model": f"{stacker.name}:{stacker.version}", "trained": stacker.trained, "calibrated": stacker.calibrated,
+                        "contributions": stacker.contributions(x), "c_k": c_k},
             "disclaimer": "Model assessment with stated uncertainty, not a factual determination about any person or publisher.",
         },
         pipeline_version=settings.pipeline_version,
     )
     db.add(ca)
+    # filing outcomes update the publisher's track record (Eq. 10); "no evidence" is neutral and records nothing
+    record_outcome(db, article, {"supported": "genuine", "contradicted": "false"}.get(ver.status, "none"), "evidence", assessed_at)
     return ca
 
 
