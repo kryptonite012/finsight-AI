@@ -1,12 +1,12 @@
-# Publishes main to the Hugging Face Space (free hosting) and waits until the site answers.
+# Publishes main to a Hugging Face Space (needs Hugging Face PRO) and waits until the site answers.
 # Needs the repository secret HF_TOKEN (a Hugging Face write token). The Space defaults to
 # sarthak012/finsight-ai; override with the repository variable HF_SPACE. The first run creates the Space.
 # Optional: ADMIN_EMAILS secret or the admin_email input, so only that address becomes admin on the site.
 name: Deploy to Hugging Face Space
 
+# Manual only: Hugging Face now requires a PRO subscription for Docker Spaces, and the site runs on Render
+# (render.yaml), which redeploys on every merge to main by itself.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       admin_email:
