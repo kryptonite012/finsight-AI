@@ -19,13 +19,13 @@ The native apps live in `apps/`:
 
 The site must be live first (see `docs/DEPLOYMENT.md`).
 
-1. In GitHub → repository **Settings → Secrets and variables → Actions → Variables**, set `APP_URL` to the site
-   address, for example `https://your-hf-username-finsight-ai.hf.space`. If you deploy with a Hugging Face Space and
-   `HF_SPACE` is already set, you can skip this; the address is derived from it.
-2. **Actions → Build apps → Run workflow**. Pushing a tag such as `v1.0.0` does the same.
-3. After about 15 minutes the three files are on the GitHub release page (private while the repository is private)
-   and, when `HF_TOKEN` is set, in the public Hugging Face dataset `<user>/finsight-ai-downloads`. The website's
-   download buttons (`/downloads/<file>`) redirect to that dataset; the Space deploy sets `APP_DOWNLOADS_URL`.
+1. **Actions → Build apps → Run workflow**, and enter the site address as *app_url*, for example
+   `https://finsight-ai.onrender.com`. Alternatively set the repository variable `APP_URL` once; pushing a tag such
+   as `v1.0.0` then publishes too.
+2. After about 15 minutes the three files are on the GitHub release page (private while the repository is private)
+   and, when the `HF_TOKEN` secret is set, in the free public Hugging Face dataset `sarthak012/finsight-ai-downloads`
+   (override with the variable `HF_DOWNLOADS_REPO`). The website's download buttons (`/downloads/<file>`) redirect
+   to the address in `APP_DOWNLOADS_URL`, which `render.yaml` sets to that dataset.
 
 Pull requests that change `apps/` build all three apps as a check but publish nothing.
 

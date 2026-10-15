@@ -11,9 +11,9 @@ evaluated.
 > short selling or derivatives, and nothing here is investment advice. The bundled demo dataset is **synthetic** and is
 > labelled as such everywhere.
 
-**Put it online:** the recommended free host is a Hugging Face Space (no credit card). Add a Hugging Face write
-token as the `HF_TOKEN` secret of this GitHub repository; the deploy workflow creates the Space, and every merge to
-`main` deploys to `https://<user>-finsight-ai.hf.space`. Render and any Docker host also work. Step-by-step instructions and free-plan
+**Put it online:** the recommended free host is Render: New → Blueprint → choose this repository → enter your
+email as `ADMIN_EMAILS` → Apply (`render.yaml` does the rest, and every merge to `main` redeploys). Hugging Face
+Spaces (needs PRO) and any Docker host also work. Step-by-step instructions and free-plan
 limits are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 **Apps:** FinSight installs as an app on Windows, macOS and Android, either straight from the browser

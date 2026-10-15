@@ -38,6 +38,10 @@ services:
         value: "true"
       - key: LOG_JSON
         value: "true"
+      # The website's "Get the app" buttons (/downloads/<file>) point here. Installers are uploaded by the
+      # Build apps workflow to this free, public Hugging Face dataset (the GitHub repository is private).
+      - key: APP_DOWNLOADS_URL
+        value: https://huggingface.co/datasets/sarthak012/finsight-ai-downloads/resolve/main/
 
 databases:
   - name: finsight-db

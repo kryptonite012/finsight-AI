@@ -3,9 +3,10 @@
 #
 # Publish a release:  Actions -> Build apps -> Run workflow (or push a tag such as v1.0.0).
 #   The installers then appear on https://github.com/<owner>/<repo>/releases/latest
-# Site address: repository variable APP_URL, else derived from HF_SPACE (default sarthak012/finsight-ai).
-# With HF_TOKEN set, the installers are also uploaded to the public Hugging Face dataset <user>/finsight-ai-downloads,
-# which the website's download buttons use (the GitHub repository is private).
+# Site address: the app_url input, else the repository variable APP_URL, else derived from HF_SPACE.
+# With HF_TOKEN set, the installers are also uploaded to the free public Hugging Face dataset
+# sarthak012/finsight-ai-downloads (override: HF_DOWNLOADS_REPO), which the website's download buttons use
+# (the GitHub repository is private).
 # Optional Android signing secrets (keep the same key for every release): ANDROID_KEYSTORE_BASE64,
 # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. See docs/APPS.md.
 name: Build apps
@@ -21,6 +22,10 @@ on:
         description: "Publish the installers as a GitHub release"
         type: boolean
         default: true
+      app_url:
+        description: "Site address the apps open, e.g. https://finsight-ai.onrender.com (default: APP_URL variable)"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -35,8 +40,8 @@ jobs:
     steps:
       - id: c
         env:
-          APP_URL: ${{ vars.APP_URL }}
-          HF_SPACE: ${{ vars.HF_SPACE || 'sarthak012/finsight-ai' }}
+          APP_URL: ${{ inputs.app_url || vars.APP_URL }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
           EVENT: ${{ github.event_name }}
           PUBLISH_INPUT: ${{ inputs.publish }}
         run: |
@@ -49,7 +54,7 @@ jobs:
           if [ "$EVENT" = "push" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "$PUBLISH_INPUT" = "true" ]; }; then publish=true; fi
           if [ -z "$url" ]; then
             if [ "$publish" = "true" ]; then
-              echo "::error::Set the repository variable APP_URL (or HF_SPACE) to your live site before publishing apps."
+              echo "::error::Give the live site address (the app_url input or the APP_URL variable) before publishing apps."
               exit 1
             fi
             url="https://example.org"   # pull-request test build only
@@ -188,7 +193,7 @@ jobs:
       - name: Publish the installers on Hugging Face (public downloads for the website)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_SPACE: ${{ vars.HF_SPACE || 'sarthak012/finsight-ai' }}
+          HF_DOWNLOADS_REPO: ${{ vars.HF_DOWNLOADS_REPO || 'sarthak012/finsight-ai-downloads' }}
           VERSION: ${{ needs.config.outputs.version }}
         run: |
           set -eu
@@ -198,7 +203,7 @@ jobs:
           import os
           from huggingface_hub import HfApi
           api = HfApi(token=os.environ["HF_TOKEN"])
-          repo = os.environ["HF_SPACE"].split("/")[0] + "/finsight-ai-downloads"
+          repo = os.environ["HF_DOWNLOADS_REPO"]
           api.create_repo(repo, repo_type="dataset", private=False, exist_ok=True)
           with open("out/README.md", "w") as fh:
               fh.write("# FinSight AI app downloads\n\nInstallers for Windows, macOS and Android, version "
