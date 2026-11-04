@@ -33,6 +33,9 @@ configs/application.yaml
 *.db-wal
 *.log
 
+# Vercel CLI (vercel link / vercel build)
+.vercel/
+
 # OS / editors
 .DS_Store
 .idea/

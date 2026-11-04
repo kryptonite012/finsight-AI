@@ -11,10 +11,10 @@ evaluated.
 > short selling or derivatives, and nothing here is investment advice. The bundled demo dataset is **synthetic** and is
 > labelled as such everywhere.
 
-**Put it online:** the recommended free host is Render: New → Blueprint → choose this repository → enter your
-email as `ADMIN_EMAILS` → Apply (`render.yaml` does the rest, and every merge to `main` redeploys). Hugging Face
-Spaces (needs PRO) and any Docker host also work. Step-by-step instructions and free-plan
-limits are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**Put it online:** on Vercel (free), import this repository with the Root Directory left at the repository root,
+add a Neon database under *Storage*, set `ADMIN_EMAILS` to your email, and deploy. `vercel.json` serves the website
+from the CDN and runs the API as a Python function. Render (`render.yaml`), Hugging Face Spaces (needs PRO) and any
+Docker host also work. Step-by-step instructions and free-plan limits are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 **Apps:** FinSight installs as an app on Windows, macOS and Android, either straight from the browser
 (*Install app*) or via the `.exe` / `.dmg` / `.apk` installers that the *Build apps* workflow publishes
