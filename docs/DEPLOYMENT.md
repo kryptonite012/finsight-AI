@@ -2,10 +2,52 @@
 
 FinSight AI ships as **one Docker image** (`Dockerfile` at the repository root): the FastAPI process serves the API,
 the built website and the live event stream from a single URL. On first start it runs migrations and, optionally,
-loads the clearly-labelled synthetic demo data. Any host that can run a Dockerfile works. The recommended free path
-is Render (Option A), which redeploys automatically on every merge to `main`.
+loads the clearly-labelled synthetic demo data. Any host that can run a Dockerfile works (Options B–D). Vercel
+(Option A) runs the same code without Docker: the website on its CDN and the API as a Python function. Both Vercel
+and Render redeploy automatically on every push to the connected branch.
 
-## Option A — Render (recommended; about 10 minutes, free plan available)
+## Option A — Vercel (free Hobby plan; about 10 minutes)
+
+`vercel.json` builds the website from `frontend/` and serves it from Vercel's CDN, and runs the API as one Python
+function (`api/index.py`, dependencies from `requirements.txt`). `/api/*`, `/docs`, `/downloads/*` and
+`/.well-known/assetlinks.json` go to the function, and every other path serves the single-page app.
+
+1. **Import the repository.** Vercel → *Add New → Project* → import `finsight-AI` (or open your existing project).
+   Keep **Root Directory** at the repository root. Leave *Framework Preset*, *Build Command* and *Output Directory* at
+   their defaults, because `vercel.json` sets them. If Root Directory was changed to `frontend`, set it back
+   (*Settings → Build and Deployment*). Otherwise the API is never deployed and the site answers `404: NOT_FOUND`.
+2. **Add a database (recommended).** In the project: *Storage → Create Database → Neon* (free) → connect it to the
+   project for all environments. This sets `DATABASE_URL`. Without a database, each function instance uses its own
+   temporary SQLite file. The demo still works, but accounts and portfolios disappear when the instance stops.
+3. **Set environment variables** (*Settings → Environment Variables*):
+   * `ADMIN_EMAILS`: your email address, so only you become an administrator when you register.
+   * `JWT_SECRET` (optional): 32+ random characters, e.g. from `openssl rand -hex 32`. If you leave it out, the
+     signing key is derived from `DATABASE_URL`, so every instance shares it. Without a database, each instance
+     uses a random key.
+4. **Deploy.** Push to the connected branch, or use *Deployments → ⋯ → Redeploy* so new variables take effect.
+5. Open `https://<project>.vercel.app/api/v1/health`. It should answer `{"status":"ok",...}`. The first API request
+   after a deploy prepares the database and the public demo; the very first one takes about half a minute. Then open
+   the site and **register with the email you put in `ADMIN_EMAILS`**.
+
+### How Vercel differs from a container host
+
+`api/index.py` sets `SERVERLESS=true` and production defaults (`app/serverless.py`). Values you set in the Vercel
+dashboard always take precedence.
+
+| Difference | What happens |
+|---|---|
+| No background worker | Jobs (backtests, imports, cleaning, training) run right after the request that queued them, inside the same function call, for up to `SERVERLESS_JOB_BUDGET_SECONDS` (240 s). The function limit is 300 s (`maxDuration`, the Hobby maximum). A job that runs past it is stopped and later reported as failed. |
+| No scheduler process | Alert rules, resting LIMIT/SL orders and live-market upkeep run at most once a minute, while someone has the app open. |
+| Event stream | The browser polls for job progress and notifications every 5 s (`SERVERLESS_EVENTS_RETRY_MS`) instead of holding a connection open, and pauses while the tab is hidden. |
+| Cold starts | The Python stack is about 395 MB, above Vercel's 225 MB bundle limit, so Vercel bundles part of it and installs the rest when a new instance starts. After a quiet period the first request takes several seconds longer. |
+| Disk | Only `/tmp` is writable. Uploaded CSVs, PDF reports and trained model files last as long as the instance. Database rows persist in Neon. |
+| No PPO/DQN | PyTorch does not fit in a function. PPO/DQN show "unavailable", as on Render's free plan. |
+
+If the site shows `404: NOT_FOUND`, check the Root Directory (step 1) and that the latest deployment includes
+`vercel.json`. If `/api/...` answers 503, the function could not prepare its database: the function logs
+(*Logs* tab) say why, usually a wrong `DATABASE_URL`.
+
+## Option B — Render (Docker; about 10 minutes, free plan available)
 
 1. **Make the code available on the branch you deploy.** Merge branch `claude/laughing-cori-6yp3tp` into your
    default branch, or pick that branch in step 4.
@@ -49,7 +91,7 @@ is Render (Option A), which redeploys automatically on every merge to `main`.
   cookies and the API are same-origin.
 * **Turning off the public demo.** Set `SEED_DEMO_ON_START=false`. Existing demo rows stay until you delete them.
 
-## Option B — Hugging Face Spaces (needs Hugging Face PRO)
+## Option C — Hugging Face Spaces (needs Hugging Face PRO)
 
 Since 2026 Hugging Face only hosts Docker Spaces for PRO subscribers (US$9/month); creating one on a free account
 fails with *402 Payment Required*. With PRO, the steps below work unchanged. The deploy workflow is manual-only
@@ -78,7 +120,7 @@ its connection string in the Space secret `DATABASE_URL`. Migrations run on ever
 
 **Sleeping.** A free Space sleeps after 48 hours without visitors; the next visit wakes it in about a minute.
 
-## Option C — any Docker host (VPS, Railway, Fly.io, a home server)
+## Option D — any Docker host (VPS, Railway, Fly.io, a home server)
 
 ```bash
 docker build -t finsight-ai .            # add --build-arg INSTALL_RL=1 for PPO/DQN (≥ 2 GB RAM)
@@ -114,6 +156,7 @@ For heavier use run the multi-container stack (`docker-compose.yml`: nginx, Post
 | `SEED_DEMO_ON_START` | optional | creates the shared synthetic demo (idempotent; first boot ≈ 15 CPU-seconds, ≈ 330 MB peak) |
 | `REDIS_URL` | optional | shared rate limits across several instances |
 | `PORT` | set by most platforms | default 8000 |
+| `SERVERLESS` | set by `api/index.py` on Vercel | jobs run after the response; the event stream answers each poll and closes |
 | `ANDROID_CERT_SHA256` | optional | Android app signing fingerprint(s); serves `/.well-known/assetlinks.json` so the app runs full-screen (docs/APPS.md) |
 
 ## How the public demo is protected

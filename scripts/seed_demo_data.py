@@ -94,13 +94,13 @@ REGISTRY = [
 ]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-model", action="store_true")
     ap.add_argument("--activate-demo-model", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--public", action="store_true", help="public demo: one shared low-privilege demo account only")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     s = get_settings()
     demo_users = [(e, p, n, "user") for e, p, n, _ in DEMO_USERS[:1]] if args.public else DEMO_USERS
     if args.public and args.activate_demo_model:

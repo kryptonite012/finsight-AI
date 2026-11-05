@@ -157,6 +157,10 @@ def create_app(*, start_worker: bool | None = None, migrate: bool | None = None)
         allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Request-ID", "Last-Event-ID"],
         expose_headers=["X-Request-ID", "Content-Disposition"],
     )
+    if s.serverless:
+        from app.serverless import ServerlessMiddleware
+
+        app.add_middleware(ServerlessMiddleware, api_prefix=s.api_prefix)  # added last = outermost
     for r in (auth, market, watchlist, news, credibility, datasets, portfolios, research, system):
         app.include_router(r.router, prefix=s.api_prefix)
     mount_android_asset_links(app)

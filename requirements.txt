@@ -1,0 +1,26 @@
+# Python dependencies of the Vercel function (api/index.py). Vercel installs this file; other hosts use
+# backend/pyproject.toml. Keep the two in step (backend/tests/test_serverless.py checks it). uvicorn is left out:
+# Vercel runs the ASGI app itself. Installed size is about 395 MB: Vercel bundles 225 MB of it and installs the
+# rest when a new instance starts (its automatic "optimizing dependencies" step), so add packages sparingly.
+fastapi>=0.115.6
+pydantic>=2.10
+pydantic-settings>=2.6
+email-validator>=2.2
+sqlalchemy>=2.0.36
+alembic>=1.14
+psycopg[binary]>=3.2.3
+redis>=5.2
+argon2-cffi>=23.1
+pyjwt>=2.10
+httpx>=0.28
+python-multipart>=0.0.19
+pandas>=2.2.3
+numpy>=2.1
+scipy>=1.14
+scikit-learn>=1.6
+pyyaml>=6.0.2
+feedparser>=6.0.11
+fpdf2>=2.8.2
+joblib>=1.4
+# extra "providers": real market data imports (Data Sources → Yahoo Finance)
+yfinance>=0.2.50

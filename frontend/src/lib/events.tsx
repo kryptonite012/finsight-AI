@@ -1,6 +1,8 @@
 /**
  * Server-Sent Events over fetch (so the Authorization header can be sent). Events are genuine progress written
  * by the worker; the UI never fabricates progress. Reconnects with exponential backoff and resumes via Last-Event-ID.
+ * On serverless hosts the server answers each poll and closes on purpose: the client then waits the server's
+ * `retry:` delay (and while the tab is hidden) and reconnects without showing a connection problem.
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -21,6 +23,22 @@ export interface JobEvent {
 }
 
 const Ctx = createContext<{ state: StreamState; jobs: Record<number, JobEvent> }>({ state: "offline", jobs: {} });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Resolves once the page is visible (immediately if it already is). */
+export function whenVisible(): Promise<void> {
+  if (typeof document === "undefined" || !document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onChange = () => {
+      if (!document.hidden) {
+        document.removeEventListener("visibilitychange", onChange);
+        resolve();
+      }
+    };
+    document.addEventListener("visibilitychange", onChange);
+  });
+}
 
 export function EventStreamProvider({ children }: { children: ReactNode }) {
   const { status } = useAuth();
@@ -62,10 +80,13 @@ export function EventStreamProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    let live = false;
     const connect = async () => {
       while (!stopped) {
         controller = new AbortController();
-        setState(attempt === 0 ? "connecting" : "reconnecting");
+        if (!live) setState(attempt === 0 ? "connecting" : "reconnecting");
+        let retryMs: number | null = null;
+        let ended = false;
         try {
           const headers: Record<string, string> = { Accept: "text/event-stream" };
           const tok = getAccessToken();
@@ -77,6 +98,7 @@ export function EventStreamProvider({ children }: { children: ReactNode }) {
             throw new Error("unauthorized");
           }
           if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+          live = true;
           setState("live");
           attempt = 0;
           const reader = res.body.getReader();
@@ -84,7 +106,10 @@ export function EventStreamProvider({ children }: { children: ReactNode }) {
           let buf = "";
           while (!stopped) {
             const { value, done } = await reader.read();
-            if (done) break;
+            if (done) {
+              ended = true;
+              break;
+            }
             buf += decoder.decode(value, { stream: true });
             let idx;
             while ((idx = buf.indexOf("\n\n")) >= 0) {
@@ -96,6 +121,10 @@ export function EventStreamProvider({ children }: { children: ReactNode }) {
                 if (line.startsWith("event:")) ev = line.slice(6).trim();
                 else if (line.startsWith("data:")) data += line.slice(5).trim();
                 else if (line.startsWith("id:")) lastId.current = line.slice(3).trim();
+                else if (line.startsWith("retry:")) {
+                  const ms = Number(line.slice(6).trim());
+                  if (Number.isFinite(ms) && ms > 0) retryMs = ms;
+                }
               }
               if (data) {
                 try {
@@ -110,9 +139,16 @@ export function EventStreamProvider({ children }: { children: ReactNode }) {
           if ((e as Error).name === "AbortError" && stopped) return;
         }
         if (stopped) return;
+        if (ended && retryMs !== null) {
+          // a planned close (one poll answered): reconnect quietly, and not while nobody is looking
+          await sleep(retryMs);
+          await whenVisible();
+          continue;
+        }
+        live = false;
         attempt += 1;
         setState("reconnecting");
-        await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * 2 ** Math.min(attempt, 5))));
+        await sleep(Math.min(30000, 1000 * 2 ** Math.min(attempt, 5)));
       }
     };
     connect();

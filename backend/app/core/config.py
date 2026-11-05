@@ -78,6 +78,17 @@ class Settings(BaseSettings):
     job_heartbeat_timeout_seconds: int = 300
     scheduler_enabled: bool = False
     max_training_timesteps: int = 200_000
+    # Prepare the shared public demo (scripts/seed_demo_data.py --public) when the server starts.
+    seed_demo_on_start: bool = False
+
+    # --- serverless hosting (Vercel: api/index.py, app/serverless.py) --------------------------
+    # No long-lived process: queued jobs run after the response of the request that queued them, and the
+    # event stream answers each poll and closes instead of holding a connection open.
+    serverless: bool = False
+    # Time a request may spend running queued jobs after its response (stays below the function time limit).
+    serverless_job_budget_seconds: int = 240
+    # How long the browser waits between event-stream polls on serverless hosts.
+    serverless_events_retry_ms: int = 5000
 
     # --- providers (all optional) --------------------------------------------------
     alpha_vantage_api_key: str | None = None

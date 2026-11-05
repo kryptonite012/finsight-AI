@@ -35,6 +35,19 @@ def _make_engine(url: str) -> Engine:
             cur.close()
 
         return engine
+    if settings.serverless:
+        # Many short-lived instances share the database: keep few connections each, and skip server-side
+        # prepared statements, which transaction-mode poolers (Neon's pooled URL, Supabase) may not support.
+        return create_engine(
+            url,
+            echo=settings.database_echo,
+            pool_size=2,
+            max_overflow=3,
+            pool_pre_ping=True,
+            pool_recycle=300,
+            connect_args={"prepare_threshold": None} if url.startswith("postgresql+psycopg") else {},
+            future=True,
+        )
     return create_engine(
         url,
         echo=settings.database_echo,

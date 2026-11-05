@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextvars import ContextVar
 from datetime import timedelta
 from typing import Any
 
@@ -26,6 +27,8 @@ from app.models import Job
 
 log = logging.getLogger(__name__)
 TERMINAL = {"succeeded", "failed", "cancelled"}
+# Set per request on serverless hosts (app.serverless), which run the request's queued jobs after its response.
+enqueue_marker: ContextVar[dict[str, bool] | None] = ContextVar("enqueue_marker", default=None)
 
 
 def enqueue(db: Session, job_type: str, payload: dict[str, Any], *, user_id: int | None, title: str = "", resource_ref: str = "") -> Job:
@@ -33,6 +36,9 @@ def enqueue(db: Session, job_type: str, payload: dict[str, Any], *, user_id: int
     db.add(job)
     db.flush()
     emit_event(db, user_id, "job", _job_event(job))
+    marker = enqueue_marker.get()
+    if marker is not None:
+        marker["queued"] = True
     return job
 
 

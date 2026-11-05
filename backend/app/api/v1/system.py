@@ -234,6 +234,8 @@ async def stream(request: Request, user: CurrentUser) -> StreamingResponse:
     """Server-Sent Events of genuine application events (job progress written by workers, notifications)."""
     uid = user.id
     last_header = request.headers.get("last-event-id")
+    serverless = get_settings().serverless
+    retry_ms = get_settings().serverless_events_retry_ms if serverless else 3000
 
     def latest_id() -> int:
         with session_scope() as db:
@@ -247,7 +249,14 @@ async def stream(request: Request, user: CurrentUser) -> StreamingResponse:
 
     async def gen():  # type: ignore[no-untyped-def]
         last = int(last_header) if last_header and last_header.isdigit() else await run_in_threadpool(latest_id)
-        yield f"retry: 3000\nevent: hello\ndata: {json.dumps({'last_id': last})}\n\n"
+        # `id:` makes the client resume from here on reconnect, even when no event arrived in between.
+        yield f"retry: {retry_ms}\nid: {last}\nevent: hello\ndata: {json.dumps({'last_id': last})}\n\n"
+        if serverless:
+            # Serverless hosts bill open connections and cut them at the time limit: answer the poll and close.
+            # The client reconnects after `retry` with Last-Event-ID, so no event is missed.
+            for eid, et, payload in await run_in_threadpool(fetch, last):
+                yield f"id: {eid}\nevent: {et}\ndata: {json.dumps(payload, default=str)}\n\n"
+            return
         idle = 0
         while not await request.is_disconnected():
             events = await run_in_threadpool(fetch, last)
