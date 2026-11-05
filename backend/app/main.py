@@ -129,8 +129,9 @@ def create_app(*, start_worker: bool | None = None, migrate: bool | None = None)
         from app.services.ingestion.service import sync_sources
 
         try:
-            with session_scope() as db:
-                sync_sources(db)
+            if not s.serverless:  # serverless: done after migrations on the first request (app.serverless)
+                with session_scope() as db:
+                    sync_sources(db)
         except Exception as e:  # tables may not exist yet if migrations were skipped
             log.warning("Could not sync data sources at startup: %s", e)
         if start_worker if start_worker is not None else s.embedded_worker:
