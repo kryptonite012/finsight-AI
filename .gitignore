@@ -33,8 +33,10 @@ configs/application.yaml
 *.db-wal
 *.log
 
-# Vercel CLI (vercel link / vercel build)
+# Vercel CLI (vercel link / vercel build) and backend/vercel_build.sh output
 .vercel/
+backend/web/
+backend/_repo/
 
 # OS / editors
 .DS_Store

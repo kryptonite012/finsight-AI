@@ -38,12 +38,20 @@ log = logging.getLogger("finsight.serverless")
 MAINTENANCE_INTERVAL_SECONDS = 60.0
 _INIT_LOCK_KEY = 0x46534149  # "FSAI": PostgreSQL advisory-lock id for first-start preparation
 _notes: list[str] = []
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+# When a Vercel project's Root Directory is backend/, only that folder is deployed. vercel_build.sh then copies
+# the built website and the repository files the API reads at runtime into these folders.
+BUNDLED_WEBSITE = "web"
+BUNDLED_REPO_FILES = "_repo"
 
 
-def configure_environment(env: MutableMapping[str, str] | None = None) -> None:
+def configure_environment(env: MutableMapping[str, str] | None = None, backend_root: Path | None = None) -> None:
     """Default settings for a serverless host. Values already set (e.g. in the Vercel dashboard) always win."""
     env = os.environ if env is None else env
+    root = BACKEND_ROOT if backend_root is None else backend_root
     base = Path(tempfile.gettempdir()) / "finsight"  # the only writable location on Vercel
+    website = root / BUNDLED_WEBSITE
+    repo_files = root / BUNDLED_REPO_FILES
     defaults = {
         "APP_ENV": "production",
         "COOKIE_SECURE": "true",
@@ -55,9 +63,12 @@ def configure_environment(env: MutableMapping[str, str] | None = None) -> None:
         "STORAGE_DIR": str(base / "data"),
         "ARTIFACT_DIR": str(base / "artifacts"),
         "MODEL_CACHE_DIR": str(base / "model_cache"),
-        # Vercel's CDN serves the website (vercel.json); the function only answers API routes.
-        "FRONTEND_DIST": str(base / "no-website"),
+        # With the repository root deployed, Vercel's CDN serves the website (vercel.json) and the function only
+        # answers API routes. With backend/ deployed, the function serves the website bundled by vercel_build.sh.
+        "FRONTEND_DIST": str(website if (website / "index.html").is_file() else base / "no-website"),
     }
+    if not (root.parent / "configs").is_dir() and (repo_files / "configs").is_dir():
+        defaults["CONFIGS_DIR"] = str(repo_files / "configs")
     for key, value in defaults.items():
         if not env.get(key):
             env[key] = value
@@ -126,6 +137,8 @@ def seed_public_demo() -> None:
     from app.core.config import REPO_ROOT
 
     path = REPO_ROOT / "scripts" / "seed_demo_data.py"
+    if not path.is_file():  # backend/ deployed on its own: the copy made by vercel_build.sh
+        path = BACKEND_ROOT / BUNDLED_REPO_FILES / "scripts" / "seed_demo_data.py"
     spec = importlib.util.spec_from_file_location("finsight_seed_demo_data", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Demo seed script not found at {path}")

@@ -49,6 +49,31 @@ def test_environment_keeps_dashboard_values_and_derives_a_stable_secret():
     assert explicit["JWT_SECRET"] == "s" * 40
 
 
+def test_backend_only_deployment_uses_the_bundled_website_and_files(tmp_path):
+    backend = tmp_path / "backend"  # a Vercel project whose Root Directory is backend/ (vercel_build.sh output)
+    (backend / "web").mkdir(parents=True)
+    (backend / "web" / "index.html").write_text("<html></html>")
+    (backend / "_repo" / "configs").mkdir(parents=True)
+    env: dict[str, str] = {}
+    serverless.configure_environment(env, backend_root=backend)
+    assert env["FRONTEND_DIST"] == str(backend / "web") and env["CONFIGS_DIR"] == str(backend / "_repo" / "configs")
+    # repository root deployed: the CDN serves the website and the repository's configs/ folder is used
+    (tmp_path / "configs").mkdir()
+    (backend / "web" / "index.html").unlink()
+    env = {}
+    serverless.configure_environment(env, backend_root=backend)
+    assert env["FRONTEND_DIST"].endswith("no-website") and "CONFIGS_DIR" not in env
+
+
+def test_backend_vercel_config_targets_the_fastapi_entrypoint():
+    cfg = json.loads((REPO_ROOT / "backend" / "vercel.json").read_text())
+    assert cfg["framework"] == "fastapi" and cfg["buildCommand"] == "sh vercel_build.sh"
+    assert all((REPO_ROOT / "backend" / path).is_file() for path in cfg["functions"])
+    script = (REPO_ROOT / "backend" / "vercel_build.sh").read_text()
+    for copied in (serverless.BUNDLED_WEBSITE, serverless.BUNDLED_REPO_FILES, "configs", "seed_demo_data.py"):
+        assert copied in script
+
+
 def test_client_ip_comes_from_vercel_headers():
     assert serverless.forwarded_client_ip([(b"x-forwarded-for", b"203.0.113.9, 10.0.0.1")]) == "203.0.113.9"
     assert serverless.forwarded_client_ip([(b"x-real-ip", b"2001:db8::1"), (b"x-forwarded-for", b"1.2.3.4")]) == "2001:db8::1"
