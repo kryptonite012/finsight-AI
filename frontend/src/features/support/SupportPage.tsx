@@ -20,7 +20,10 @@ function Assistant() {
     { role: "bot", text: "Hi! I'm the FinSight help assistant — an automated search over our help center (not a person). Ask about data, credibility, backtests, portfolios or your account." },
   ]);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [msgs]);
+  // Block body: newer browsers return a Promise from scrollIntoView, which React would treat as a cleanup function.
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs]);
   const ask = useAction((question: string) => api("/support/assistant", { method: "POST", body: { question } }), {
     onSuccess: (r: any) => setMsgs((m) => [...m, { role: "bot", text: r.message, articles: r.articles }]),
   });

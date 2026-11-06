@@ -47,9 +47,10 @@ export default function AlertsPage() {
   const toggle = useAction((r: any) => api(`/alerts/${r.id}`, { method: "PUT", body: { name: r.name, alert_type: r.alert_type, symbol_id: r.symbol_id, portfolio_id: r.portfolio_id, threshold: r.threshold, channels: r.channels, cooldown_minutes: r.cooldown_minutes, enabled: !r.enabled } }), { invalidate: [["alerts"]] });
   const evaluate = useAction(() => api("/alerts/evaluate", { method: "POST" }), { success: (r: any) => `${r.triggered} alert(s) triggered`, invalidate: [["alerts"], ["notifications"]] });
   const ack = useAction((id: number) => api(`/alerts/events/${id}/ack`, { method: "POST" }), { invalidate: [["alerts"]] });
+  // Hooks must run on every render (before any early return); the form is null until "New alert" is opened.
+  const formSym = useSymbol(form?.symbol_id ? Number(form.symbol_id) : null);
   if (q.isLoading) return <LoadingBlock rows={8} />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  const formSym = useSymbol(form.symbol_id ? Number(form.symbol_id) : null);
   const t = form ? TYPES[form.alert_type] : null;
   return (
     <div className="space-y-4">
