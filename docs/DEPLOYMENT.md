@@ -49,8 +49,8 @@ If the site shows `404: NOT_FOUND`, check the Root Directory (step 1) and that t
 
 ## Option B — Render (Docker; about 10 minutes, free plan available)
 
-1. **Make the code available on the branch you deploy.** Merge branch `claude/laughing-cori-6yp3tp` into your
-   default branch, or pick that branch in step 4.
+1. **Make sure the code is on the branch you deploy.** Render deploys `main` by default; pick a different
+   branch in step 4 if needed.
 2. Create an account at <https://render.com> (sign in with GitHub) and allow Render to access the
    `finsight-ai` repository.
 3. In the Render dashboard choose **New → Blueprint** and select the repository. Render reads `render.yaml`.
